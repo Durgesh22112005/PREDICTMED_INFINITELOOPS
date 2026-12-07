@@ -1,0 +1,16 @@
+.env
+.env.*.local
+.env.local
+.venv/
+predictmed.db
+predictmed.db-shm
+predictmed.db-wal
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pytest_temp/
+data/datasets/
+data/models/
+.coverage
+htmlcov/
+*.log

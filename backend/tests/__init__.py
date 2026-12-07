@@ -1,0 +1,1 @@
+"""PredictMed backend automated tests."""
