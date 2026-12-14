@@ -7,6 +7,7 @@ from app.models.enums import UserRole
 from app.models.ingestion_batch import IngestionBatch
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
+from app.models.patient_assignment import PatientAssignment
 from app.models.phase3 import AgentDecision, AgentDefinition, AgentEvidence, AgentExecution, AgentStep, OrchestrationRun
 from app.models.phase4 import CareGap, CareGapAction, DriftEvent, Intervention, ReviewAction, ReviewCase
 from app.models.phase2 import (
@@ -17,4 +18,4 @@ from app.models.phase2 import (
 from app.models.user import User
 from app.models.user_session import UserSession
 
-__all__ = ["AgentDecision", "AgentDefinition", "AgentEvidence", "AgentExecution", "AgentStep", "AuditLog", "CareGap", "CareGapAction", "DataQualityReport", "DataSource", "DatasetVersion", "Diagnosis", "DriftEvent", "Explanation", "FeatureDefinition", "IngestionBatch", "Intervention", "LabResult", "ModelEvaluation", "ModelVersion", "OrchestrationRun", "Patient", "PatientFeature", "Prediction", "PredictionEvidence", "QuarantinedRecord", "ReviewAction", "ReviewCase", "User", "UserRole", "UserSession", "ValidationIssue", "ValidationRun"]
+__all__ = ["AgentDecision", "AgentDefinition", "AgentEvidence", "AgentExecution", "AgentStep", "AuditLog", "CareGap", "CareGapAction", "DataQualityReport", "DataSource", "DatasetVersion", "Diagnosis", "DriftEvent", "Explanation", "FeatureDefinition", "IngestionBatch", "Intervention", "LabResult", "ModelEvaluation", "ModelVersion", "OrchestrationRun", "Patient", "PatientAssignment", "PatientFeature", "Prediction", "PredictionEvidence", "QuarantinedRecord", "ReviewAction", "ReviewCase", "User", "UserRole", "UserSession", "ValidationIssue", "ValidationRun"]

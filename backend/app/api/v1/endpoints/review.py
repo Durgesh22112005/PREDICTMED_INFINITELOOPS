@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models.enums import UserRole
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
+from app.models.patient_assignment import PatientAssignment
 from app.models.phase2 import (DataQualityReport, DatasetVersion, Explanation, ModelVersion, PatientFeature,
                                Prediction, QuarantinedRecord, ValidationIssue, ValidationRun)
 from app.models.phase3 import AgentDecision, AgentExecution, AgentStep, OrchestrationRun
@@ -24,6 +25,7 @@ from app.schemas.governance import (CareGapActionRead, CareGapCreate, CareGapRea
                                     ReviewNoteCreate, ReviewStatus, ReviewStatusUpdate)
 from app.services.audit import write_audit
 from app.services.trustguard import run_validation
+from app.services.patients import ensure_patient_access
 
 router = APIRouter(tags=["Review and care coordination"])
 REVIEW_READ_ROLES = (UserRole.ADMIN, UserRole.CLINICAL_REVIEWER, UserRole.CARE_MANAGER)
@@ -60,7 +62,8 @@ def _gap_or_404(db: Session, gap_id: UUID) -> CareGap:
     return gap
 
 
-def _case_access(case: ReviewCase, actor: User) -> None:
+def _case_access(db: Session, case: ReviewCase, actor: User) -> None:
+    ensure_patient_access(db, actor, case.patient_id)
     if actor.role in (UserRole.ADMIN, UserRole.CLINICAL_REVIEWER):
         return
     if actor.role == UserRole.CARE_MANAGER and actor.id in (case.created_by, case.assigned_reviewer_id):
@@ -75,7 +78,8 @@ def _case_action_access(case: ReviewCase, actor: User) -> None:
         raise HTTPException(403, "This case is assigned to another reviewer")
 
 
-def _care_access(gap: CareGap, actor: User) -> None:
+def _care_access(db: Session, gap: CareGap, actor: User) -> None:
+    ensure_patient_access(db, actor, gap.patient_id)
     if actor.role in (UserRole.ADMIN, UserRole.CLINICAL_REVIEWER):
         return
     if actor.role == UserRole.CARE_MANAGER and actor.id in (gap.created_by, gap.assigned_to):
@@ -146,6 +150,7 @@ def create_review_case(details: ReviewCaseCreate, db: Session = Depends(get_db),
                        actor: User = Depends(require_roles(*REVIEW_READ_ROLES))):
     if db.get(Patient, details.patient_id) is None:
         raise HTTPException(404, "Patient not found")
+    ensure_patient_access(db, actor, details.patient_id)
     if details.orchestration_run_id:
         run = db.get(OrchestrationRun, details.orchestration_run_id)
         if run is None or run.patient_id != details.patient_id:
@@ -180,6 +185,9 @@ def review_queue(status_filter: ReviewStatus | None = None, assigned_to: UUID | 
         stmt = stmt.where(ReviewCase.patient_id == patient_id)
     if actor.role == UserRole.CARE_MANAGER:
         stmt = stmt.where((ReviewCase.created_by == actor.id) | (ReviewCase.assigned_reviewer_id == actor.id))
+    if actor.role != UserRole.ADMIN:
+        stmt = stmt.join(PatientAssignment, PatientAssignment.patient_id == ReviewCase.patient_id).where(
+            PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
     return list(db.scalars(stmt))
 
 
@@ -187,7 +195,10 @@ def review_queue(status_filter: ReviewStatus | None = None, assigned_to: UUID | 
 def get_review_case(case_id: UUID, db: Session = Depends(get_db),
                     actor: User = Depends(require_roles(*REVIEW_READ_ROLES))):
     case = _case_or_404(db, case_id)
-    _case_access(case, actor)
+    ensure_patient_access(db, actor, case.patient_id)
+    if actor.role == UserRole.CARE_MANAGER and case.created_by != actor.id and case.assigned_reviewer_id != actor.id:
+        raise HTTPException(403, "This review case is not assigned to your account")
+    _case_access(db, case, actor)
     return case
 
 
@@ -195,9 +206,15 @@ def get_review_case(case_id: UUID, db: Session = Depends(get_db),
 def assign_reviewer(case_id: UUID, details: ReviewAssignment, db: Session = Depends(get_db),
                     actor: User = Depends(require_roles(*CLINICAL_ROLES))):
     case = _case_or_404(db, case_id)
+    ensure_patient_access(db, actor, case.patient_id)
     reviewer = db.get(User, details.reviewer_id)
     if reviewer is None or not reviewer.is_active or reviewer.role not in CLINICAL_ROLES:
         raise HTTPException(422, "Assignee must be an active administrator or clinical reviewer")
+    if reviewer.role != UserRole.ADMIN and db.scalar(select(PatientAssignment.id).where(
+        PatientAssignment.patient_id == case.patient_id, PatientAssignment.user_id == reviewer.id,
+        PatientAssignment.is_active.is_(True),
+    )) is None:
+        raise HTTPException(422, "Assign the patient to this reviewer before assigning the review case")
     previous = case.assigned_reviewer_id
     case.assigned_reviewer_id = reviewer.id
     case.updated_at = datetime.now(timezone.utc)
@@ -213,6 +230,7 @@ def assign_reviewer(case_id: UUID, details: ReviewAssignment, db: Session = Depe
 def update_review_status(case_id: UUID, details: ReviewStatusUpdate, db: Session = Depends(get_db),
                          actor: User = Depends(require_roles(*CLINICAL_ROLES))):
     case = _case_or_404(db, case_id)
+    ensure_patient_access(db, actor, case.patient_id)
     _case_action_access(case, actor)
     if details.status == case.status or details.status not in REVIEW_TRANSITIONS[case.status]:
         raise HTTPException(409, f"Review status cannot change from {case.status} to {details.status}")
@@ -232,7 +250,7 @@ def update_review_status(case_id: UUID, details: ReviewStatusUpdate, db: Session
 def add_review_note(case_id: UUID, details: ReviewNoteCreate, db: Session = Depends(get_db),
                     actor: User = Depends(require_roles(*REVIEW_READ_ROLES))):
     case = _case_or_404(db, case_id)
-    _case_access(case, actor)
+    _case_access(db, case, actor)
     row = ReviewAction(review_case_id=case.id, actor_id=actor.id, action="NOTE", note=details.note)
     db.add(row)
     write_audit(db, actor=actor, action="review.note_added", entity_type="review_case", entity_id=case.id)
@@ -245,7 +263,7 @@ def add_review_note(case_id: UUID, details: ReviewNoteCreate, db: Session = Depe
 def review_history(case_id: UUID, db: Session = Depends(get_db),
                    actor: User = Depends(require_roles(*REVIEW_READ_ROLES))):
     case = _case_or_404(db, case_id)
-    _case_access(case, actor)
+    _case_access(db, case, actor)
     return list(db.scalars(select(ReviewAction).where(ReviewAction.review_case_id == case.id)
                            .order_by(ReviewAction.created_at, ReviewAction.id)))
 
@@ -254,7 +272,7 @@ def review_history(case_id: UUID, db: Session = Depends(get_db),
 def review_evidence(case_id: UUID, db: Session = Depends(get_db),
                     actor: User = Depends(require_roles(*REVIEW_READ_ROLES))):
     case = _case_or_404(db, case_id)
-    _case_access(case, actor)
+    _case_access(db, case, actor)
     timeline = list(db.scalars(select(LabResult).where(LabResult.patient_id == case.patient_id)
                                .order_by(LabResult.observed_at, LabResult.id)))
     validation = db.scalar(select(ValidationRun).where(
@@ -326,6 +344,7 @@ def create_care_gap(details: CareGapCreate, db: Session = Depends(get_db),
                     actor: User = Depends(require_roles(*CARE_ROLES))):
     if db.get(Patient, details.patient_id) is None:
         raise HTTPException(404, "Patient not found")
+    ensure_patient_access(db, actor, details.patient_id)
     if not _evidence_belongs_to_patient(db, details.patient_id, details.evidence_type, details.evidence_ref):
         raise HTTPException(422, "Evidence reference must identify an existing record for this patient")
     if details.review_case_id:
@@ -352,8 +371,12 @@ def create_care_gap(details: CareGapCreate, db: Session = Depends(get_db),
 @router.post("/care-gaps/suggest", response_model=list[CareGapRead])
 def suggest_care_gaps(patient_id: UUID | None = None, db: Session = Depends(get_db),
                       actor: User = Depends(require_roles(*CARE_ROLES))):
+    if patient_id is None and actor.role != UserRole.ADMIN:
+        raise HTTPException(403, "Specify a patient assigned to your account")
     if patient_id and db.get(Patient, patient_id) is None:
         raise HTTPException(404, "Patient not found")
+    if patient_id:
+        ensure_patient_access(db, actor, patient_id)
     validation = run_validation(db, actor.id, patient_id)
     suggestions: list[CareGap] = []
     patients = [db.get(Patient, patient_id)] if patient_id else list(db.scalars(select(Patient).order_by(Patient.created_at)))
@@ -419,13 +442,16 @@ def care_gap_queue(status_filter: CareGapStatus | None = None, assigned_to: UUID
         stmt = stmt.where(CareGap.patient_id == patient_id)
     if actor.role == UserRole.CARE_MANAGER:
         stmt = stmt.where((CareGap.created_by == actor.id) | (CareGap.assigned_to == actor.id))
+    if actor.role != UserRole.ADMIN:
+        stmt = stmt.join(PatientAssignment, PatientAssignment.patient_id == CareGap.patient_id).where(
+            PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
     return list(db.scalars(stmt))
 
 
 @router.get("/care-gaps/{gap_id}", response_model=CareGapRead)
 def get_care_gap(gap_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*CARE_ROLES))):
     gap = _gap_or_404(db, gap_id)
-    _care_access(gap, actor)
+    _care_access(db, gap, actor)
     return gap
 
 
@@ -433,7 +459,7 @@ def get_care_gap(gap_id: UUID, db: Session = Depends(get_db), actor: User = Depe
 def update_care_gap(gap_id: UUID, details: CareGapUpdate, db: Session = Depends(get_db),
                     actor: User = Depends(require_roles(*CARE_ROLES))):
     gap = _gap_or_404(db, gap_id)
-    _care_access(gap, actor)
+    _care_access(db, gap, actor)
     changes = details.model_dump(exclude_unset=True)
     target = changes.pop("status", None)
     assigned = changes.pop("assigned_to", None) if "assigned_to" in changes else ...
@@ -445,6 +471,11 @@ def update_care_gap(gap_id: UUID, details: CareGapUpdate, db: Session = Depends(
             assignee = db.get(User, assigned)
             if assignee is None or not assignee.is_active or assignee.role not in (UserRole.ADMIN, UserRole.CARE_MANAGER):
                 raise HTTPException(422, "Assignee must be an active care manager or administrator")
+            if assignee.role != UserRole.ADMIN and db.scalar(select(PatientAssignment.id).where(
+                PatientAssignment.patient_id == gap.patient_id, PatientAssignment.user_id == assignee.id,
+                PatientAssignment.is_active.is_(True),
+            )) is None:
+                raise HTTPException(422, "Assign the patient to this care manager before assigning the care gap")
         gap.assigned_to = assigned
         if assigned and gap.status == "OPEN":
             target = target or "ASSIGNED"
@@ -477,6 +508,7 @@ def update_care_gap(gap_id: UUID, details: CareGapUpdate, db: Session = Depends(
 def decide_care_gap(gap_id: UUID, details: InterventionDecision, db: Session = Depends(get_db),
                     actor: User = Depends(require_roles(*CLINICAL_ROLES))):
     gap = _gap_or_404(db, gap_id)
+    _care_access(db, gap, actor)
     previous = gap.approval_status
     if previous != "PENDING":
         raise HTTPException(409, "Care-gap suggestion has already been reviewed")
@@ -494,7 +526,7 @@ def decide_care_gap(gap_id: UUID, details: InterventionDecision, db: Session = D
 @router.get("/care-gaps/{gap_id}/history", response_model=list[CareGapActionRead])
 def care_gap_history(gap_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*CARE_ROLES))):
     gap = _gap_or_404(db, gap_id)
-    _care_access(gap, actor)
+    _care_access(db, gap, actor)
     return list(db.scalars(select(CareGapAction).where(CareGapAction.care_gap_id == gap.id)
                            .order_by(CareGapAction.created_at, CareGapAction.id)))
 
@@ -503,7 +535,7 @@ def care_gap_history(gap_id: UUID, db: Session = Depends(get_db), actor: User = 
 def create_intervention(gap_id: UUID, details: InterventionCreate, db: Session = Depends(get_db),
                         actor: User = Depends(require_roles(*CARE_ROLES))):
     gap = _gap_or_404(db, gap_id)
-    _care_access(gap, actor)
+    _care_access(db, gap, actor)
     if gap.status in {"COMPLETED", "CLOSED"}:
         raise HTTPException(409, "Cannot propose a follow-up intervention for a completed or closed care gap")
     row = Intervention(care_gap_id=gap.id, created_by=actor.id, kind="FOLLOW_UP",
@@ -519,7 +551,7 @@ def create_intervention(gap_id: UUID, details: InterventionCreate, db: Session =
 @router.get("/care-gaps/{gap_id}/interventions", response_model=list[InterventionRead])
 def list_interventions(gap_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*CARE_ROLES))):
     gap = _gap_or_404(db, gap_id)
-    _care_access(gap, actor)
+    _care_access(db, gap, actor)
     return list(db.scalars(select(Intervention).where(Intervention.care_gap_id == gap.id)
                            .order_by(Intervention.created_at, Intervention.id)))
 
@@ -528,6 +560,7 @@ def list_interventions(gap_id: UUID, db: Session = Depends(get_db), actor: User 
 def decide_intervention(gap_id: UUID, intervention_id: UUID, details: InterventionDecision,
                         db: Session = Depends(get_db), actor: User = Depends(require_roles(*CLINICAL_ROLES))):
     gap = _gap_or_404(db, gap_id)
+    _care_access(db, gap, actor)
     row = db.get(Intervention, intervention_id)
     if row is None or row.care_gap_id != gap.id:
         raise HTTPException(404, "Intervention not found")
@@ -549,7 +582,7 @@ def decide_intervention(gap_id: UUID, intervention_id: UUID, details: Interventi
 def complete_intervention(gap_id: UUID, intervention_id: UUID, details: InterventionCompletion,
                           db: Session = Depends(get_db), actor: User = Depends(require_roles(*CARE_ROLES))):
     gap = _gap_or_404(db, gap_id)
-    _care_access(gap, actor)
+    _care_access(db, gap, actor)
     row = db.get(Intervention, intervention_id)
     if row is None or row.care_gap_id != gap.id:
         raise HTTPException(404, "Intervention not found")

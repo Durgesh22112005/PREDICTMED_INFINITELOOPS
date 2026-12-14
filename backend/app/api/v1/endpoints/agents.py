@@ -10,9 +10,11 @@ from app.api.dependencies import require_roles
 from app.core.database import get_db
 from app.models.enums import UserRole
 from app.models.phase3 import AgentDecision, AgentDefinition, AgentEvidence, AgentExecution, AgentStep, OrchestrationRun
+from app.models.patient_assignment import PatientAssignment
 from app.models.user import User
 from app.schemas.agents import AgentDefinitionRead, AgentEvidenceRead, AgentExecutionRead, AgentRunRequest, OrchestrationRequest
 from app.services.agents import AGENTS, ensure_agent_definitions, execute_agent, orchestrate
+from app.services.patients import ensure_patient_access
 
 router = APIRouter(tags=["Agentic intelligence"])
 PATIENT_ROLES = (UserRole.ADMIN, UserRole.CLINICAL_REVIEWER, UserRole.CARE_MANAGER)
@@ -41,33 +43,41 @@ def get_agent(agent_code: str, db: Session = Depends(get_db), _: User = Depends(
 @router.post("/agents/{agent_code}/execute", response_model=AgentExecutionRead, status_code=201)
 def run_agent(agent_code: str, request: AgentRunRequest, db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
     _agent_code(agent_code)
+    ensure_patient_access(db, actor, request.patient_id)
     return execute_agent(db, agent_code, request, actor, idempotency_key=request.idempotency_key)
 
 
 @router.get("/agents/{agent_code}/history", response_model=list[AgentExecutionRead])
-def agent_history(agent_code: str, patient_id: UUID | None = None, limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db), _: User = Depends(require_roles(*PATIENT_ROLES))):
+def agent_history(agent_code: str, patient_id: UUID | None = None, limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
     _agent_code(agent_code)
     definition = db.scalar(select(AgentDefinition).where(AgentDefinition.code == agent_code))
     if definition is None:
         return []
     query = select(AgentExecution).where(AgentExecution.agent_id == definition.id).order_by(AgentExecution.started_at.desc()).limit(limit)
     if patient_id:
+        ensure_patient_access(db, actor, patient_id)
         query = query.where(AgentExecution.patient_id == patient_id)
+    elif actor.role != UserRole.ADMIN:
+        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        query = query.where(AgentExecution.patient_id.in_(assigned))
     return list(db.scalars(query))
 
 
 @router.get("/agent-executions/{execution_id}", response_model=AgentExecutionRead)
-def get_execution(execution_id: UUID, db: Session = Depends(get_db), _: User = Depends(require_roles(*PATIENT_ROLES))):
+def get_execution(execution_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
     item = db.get(AgentExecution, execution_id)
     if item is None:
         raise HTTPException(404, "Agent execution not found")
+    ensure_patient_access(db, actor, item.patient_id)
     return item
 
 
 @router.get("/agent-executions/{execution_id}/evidence", response_model=list[AgentEvidenceRead])
-def execution_evidence(execution_id: UUID, db: Session = Depends(get_db), _: User = Depends(require_roles(*PATIENT_ROLES))):
-    if db.get(AgentExecution, execution_id) is None:
+def execution_evidence(execution_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
+    execution = db.get(AgentExecution, execution_id)
+    if execution is None:
         raise HTTPException(404, "Agent execution not found")
+    ensure_patient_access(db, actor, execution.patient_id)
     return list(db.scalars(select(AgentEvidence).where(AgentEvidence.agent_execution_id == execution_id).order_by(AgentEvidence.id)))
 
 
@@ -76,6 +86,7 @@ def retry_execution(execution_id: UUID, db: Session = Depends(get_db), actor: Us
     previous = db.get(AgentExecution, execution_id)
     if previous is None:
         raise HTTPException(404, "Agent execution not found")
+    ensure_patient_access(db, actor, previous.patient_id)
     if previous.status != "FAILED" or not previous.retryable:
         raise HTTPException(409, "This execution is not marked retryable")
     definition = db.get(AgentDefinition, previous.agent_id)
@@ -94,6 +105,7 @@ def retry_execution(execution_id: UUID, db: Session = Depends(get_db), actor: Us
 
 @router.post("/orchestrations", status_code=201)
 def start_orchestration(request: OrchestrationRequest, db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
+    ensure_patient_access(db, actor, request.patient_id)
     run = orchestrate(db, request.patient_id, actor, request.idempotency_key)
     steps = list(db.scalars(select(AgentStep).where(AgentStep.orchestration_run_id == run.id).order_by(AgentStep.step_order)))
     return {"id": str(run.id), "patient_id": str(run.patient_id), "status": run.status, "workflow_version": run.workflow_version,
@@ -102,27 +114,34 @@ def start_orchestration(request: OrchestrationRequest, db: Session = Depends(get
 
 
 @router.get("/orchestrations")
-def orchestration_history(patient_id: UUID | None = None, limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db), _: User = Depends(require_roles(*PATIENT_ROLES))):
+def orchestration_history(patient_id: UUID | None = None, limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
     query = select(OrchestrationRun).order_by(OrchestrationRun.started_at.desc()).limit(limit)
     if patient_id:
+        ensure_patient_access(db, actor, patient_id)
         query = query.where(OrchestrationRun.patient_id == patient_id)
+    elif actor.role != UserRole.ADMIN:
+        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        query = query.where(OrchestrationRun.patient_id.in_(assigned))
     return [_run_json(item) for item in db.scalars(query)]
 
 
 @router.get("/orchestrations/{run_id}")
-def get_orchestration(run_id: UUID, db: Session = Depends(get_db), _: User = Depends(require_roles(*PATIENT_ROLES))):
+def get_orchestration(run_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
     run = db.get(OrchestrationRun, run_id)
     if run is None:
         raise HTTPException(404, "Orchestration run not found")
+    ensure_patient_access(db, actor, run.patient_id)
     steps = list(db.scalars(select(AgentStep).where(AgentStep.orchestration_run_id == run.id).order_by(AgentStep.step_order)))
     decision = db.scalar(select(AgentDecision).where(AgentDecision.orchestration_run_id == run.id))
     return {**_run_json(run), "steps": [_step_json(x) for x in steps], "decision": {"priority": decision.priority, "requires_human_review": decision.requires_human_review, "rationale": decision.rationale, "limitations": decision.limitations} if decision else None}
 
 
 @router.get("/orchestrations/{run_id}/evidence", response_model=list[AgentEvidenceRead])
-def orchestration_evidence(run_id: UUID, db: Session = Depends(get_db), _: User = Depends(require_roles(*PATIENT_ROLES))):
-    if db.get(OrchestrationRun, run_id) is None:
+def orchestration_evidence(run_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*PATIENT_ROLES))):
+    run = db.get(OrchestrationRun, run_id)
+    if run is None:
         raise HTTPException(404, "Orchestration run not found")
+    ensure_patient_access(db, actor, run.patient_id)
     execution_ids = select(AgentExecution.id).where(AgentExecution.orchestration_run_id == run_id)
     return list(db.scalars(select(AgentEvidence).where(AgentEvidence.agent_execution_id.in_(execution_ids))))
 

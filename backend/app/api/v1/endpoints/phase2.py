@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_roles
@@ -19,6 +19,7 @@ from app.core.database import get_db
 from app.models.enums import UserRole
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
+from app.models.patient_assignment import PatientAssignment
 from app.models.phase2 import (DataQualityReport, DatasetVersion, Explanation, ModelVersion, Prediction, PredictionEvidence, QuarantinedRecord, ValidationIssue, ValidationRun)
 from app.models.user import User
 from app.schemas.phase2 import (DatasetCreate, DatasetImportRead, DatasetRead, ModelTrainRequest, ObservationCorrection, PredictionRequest, QuarantineCorrectionRead, QuarantineRead, ValidationIssueRead, ValidationRunRead)
@@ -28,6 +29,7 @@ from app.services.lab_validation import normalize_test_name, parse_observed_at, 
 from app.services.ml_training import TrainingUnavailable, train_verified_dataset
 from app.services.trustguard import revalidate, run_validation
 from app.services.audit import write_audit
+from app.services.patients import ensure_patient_access
 
 router = APIRouter(tags=["TrustGuard and CKD intelligence"])
 # Patient-level timelines, features, predictions, and explanations are limited to clinical roles.
@@ -38,33 +40,50 @@ ADMIN_DATA_ROLES = (UserRole.ADMIN, UserRole.DATA_ANALYST)
 
 @router.post("/trustguard/validate", response_model=ValidationRunRead, status_code=201)
 def validate_data(patient_id: UUID | None = None, db: Session = Depends(get_db), actor: User = Depends(require_roles(*DATA_ROLES))):
-    if patient_id and db.get(Patient, patient_id) is None:
-        raise HTTPException(404, "Patient not found")
+    if patient_id:
+        ensure_patient_access(db, actor, patient_id)
+    elif actor.role != UserRole.ADMIN:
+        raise HTTPException(403, "Select an assigned patient for validation")
     return run_validation(db, actor.id, patient_id)
 
 
 @router.get("/trustguard/runs", response_model=list[ValidationRunRead])
-def validation_runs(db: Session = Depends(get_db), _: User = Depends(require_roles(*DATA_ROLES))):
-    return list(db.scalars(select(ValidationRun).order_by(ValidationRun.started_at.desc()).limit(100)))
+def validation_runs(db: Session = Depends(get_db), actor: User = Depends(require_roles(*DATA_ROLES))):
+    query = select(ValidationRun).order_by(ValidationRun.started_at.desc()).limit(100)
+    if actor.role != UserRole.ADMIN:
+        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        query = query.where(or_(ValidationRun.scope.in_(assigned), ValidationRun.created_by == actor.id))
+    return list(db.scalars(query))
 
 
 @router.get("/trustguard/reports", response_model=list[dict])
-def quality_reports(db: Session = Depends(get_db), _: User = Depends(require_roles(*DATA_ROLES))):
-    reports = list(db.scalars(select(DataQualityReport).order_by(DataQualityReport.created_at.desc()).limit(100)))
+def quality_reports(db: Session = Depends(get_db), actor: User = Depends(require_roles(*DATA_ROLES))):
+    query = select(DataQualityReport).join(ValidationRun, ValidationRun.id == DataQualityReport.run_id).order_by(DataQualityReport.created_at.desc()).limit(100)
+    if actor.role != UserRole.ADMIN:
+        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        query = query.where(or_(ValidationRun.scope.in_(assigned), ValidationRun.created_by == actor.id))
+    reports = list(db.scalars(query))
     return [{"id": str(x.id), "run_id": str(x.run_id), "summary": x.summary, "created_at": x.created_at} for x in reports]
 
 
 @router.get("/trustguard/issues", response_model=list[ValidationIssueRead])
-def validation_issues(status_filter: str | None = None, db: Session = Depends(get_db), _: User = Depends(require_roles(*DATA_ROLES))):
-    stmt = select(ValidationIssue).order_by(ValidationIssue.created_at.desc()).limit(500)
+def validation_issues(status_filter: str | None = None, db: Session = Depends(get_db), actor: User = Depends(require_roles(*DATA_ROLES))):
+    stmt = select(ValidationIssue).join(ValidationRun, ValidationRun.id == ValidationIssue.run_id).order_by(ValidationIssue.created_at.desc()).limit(500)
     if status_filter:
         stmt = stmt.where(ValidationIssue.status == status_filter)
+    if actor.role != UserRole.ADMIN:
+        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        stmt = stmt.where(ValidationRun.scope.in_(assigned))
     return list(db.scalars(stmt))
 
 
 @router.get("/trustguard/quarantine", response_model=list[QuarantineRead])
-def quarantined_records(db: Session = Depends(get_db), _: User = Depends(require_roles(*DATA_ROLES))):
-    return list(db.scalars(select(QuarantinedRecord).order_by(QuarantinedRecord.created_at.desc()).limit(500)))
+def quarantined_records(db: Session = Depends(get_db), actor: User = Depends(require_roles(*DATA_ROLES))):
+    stmt = select(QuarantinedRecord).join(LabResult, LabResult.id == QuarantinedRecord.lab_result_id).order_by(QuarantinedRecord.created_at.desc()).limit(500)
+    if actor.role != UserRole.ADMIN:
+        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        stmt = stmt.where(LabResult.patient_id.in_(assigned))
+    return list(db.scalars(stmt))
 
 
 @router.post("/trustguard/quarantine/{record_id}/revalidate", response_model=QuarantineRead)
@@ -72,6 +91,10 @@ def revalidate_record(record_id: UUID, db: Session = Depends(get_db), actor: Use
     item = db.get(QuarantinedRecord, record_id)
     if item is None:
         raise HTTPException(404, "Quarantined record not found")
+    row = db.get(LabResult, item.lab_result_id)
+    if row is None:
+        raise HTTPException(404, "Original observation not found")
+    ensure_patient_access(db, actor, row.patient_id)
     result = revalidate(db, item)
     write_audit(db, actor=actor, action="trustguard.record_revalidated", entity_type="quarantined_record", entity_id=result.id, metadata={"status": result.status})
     db.commit()
@@ -86,6 +109,7 @@ def correct_quarantined_record(record_id: UUID, details: ObservationCorrection, 
     row = db.get(LabResult, item.lab_result_id)
     if row is None:
         raise HTTPException(404, "Original observation not found")
+    ensure_patient_access(db, actor, row.patient_id)
     try:
         name = normalize_test_name(details.test_name)
         value = parse_positive_decimal(details.test_value)
@@ -107,15 +131,15 @@ def correct_quarantined_record(record_id: UUID, details: ObservationCorrection, 
 
 
 @router.get("/intelligence/patients/{patient_id}/timeline")
-def patient_timeline(patient_id: UUID, db: Session = Depends(get_db), _: User = Depends(require_roles(*REVIEW_ROLES))):
-    if db.get(Patient, patient_id) is None:
-        raise HTTPException(404, "Patient not found")
+def patient_timeline(patient_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*REVIEW_ROLES))):
+    ensure_patient_access(db, actor, patient_id)
     rows = db.scalars(select(LabResult).where(LabResult.patient_id == patient_id).order_by(LabResult.observed_at)).all()
     return [{"id": str(x.id), "test_name": x.test_name, "value": str(x.test_value), "unit": x.unit, "observed_at": x.observed_at, "source": x.source, "data_source_id": str(x.data_source_id) if x.data_source_id else None, "ingestion_batch_id": str(x.ingestion_batch_id) if x.ingestion_batch_id else None} for x in rows]
 
 
 @router.post("/intelligence/patients/{patient_id}/features")
 def patient_features(patient_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*REVIEW_ROLES))):
+    ensure_patient_access(db, actor, patient_id)
     try:
         return derive_patient_features(db, patient_id, actor.id)
     except LookupError as exc:
@@ -220,6 +244,7 @@ def import_dataset_csv(
     db.flush()
     run = ValidationRun(
         scope=f"dataset:{item.id}", status="completed",
+        created_by=actor.id,
         validation_status="PASSED" if quality["ready_for_training"] else "FAILED",
         records_checked=int(len(frame)),
         issues_found=len(missing_columns) + (missing_labels or 0) + invalid_numeric_total,
@@ -300,9 +325,7 @@ def global_model_explanation(model_version_id: UUID, db: Session = Depends(get_d
 
 @router.post("/ml/predictions", status_code=201)
 def prediction(details: PredictionRequest, db: Session = Depends(get_db), actor: User = Depends(require_roles(*REVIEW_ROLES))):
-    patient = db.get(Patient, details.patient_id)
-    if patient is None:
-        raise HTTPException(404, "Patient not found")
+    patient = ensure_patient_access(db, actor, details.patient_id)
     features = derive_patient_features(db, patient.id, actor.id)
     evidence_refs: list[str] = []
     for name, feature in features["features"].items():
@@ -351,20 +374,23 @@ def prediction(details: PredictionRequest, db: Session = Depends(get_db), actor:
 
 
 @router.get("/ml/predictions/{prediction_id}")
-def get_prediction(prediction_id: UUID, db: Session = Depends(get_db), _: User = Depends(require_roles(*REVIEW_ROLES))):
+def get_prediction(prediction_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*REVIEW_ROLES))):
     item = db.get(Prediction, prediction_id)
     if item is None:
         raise HTTPException(404, "Prediction not found")
+    ensure_patient_access(db, actor, item.patient_id)
     explanation = db.scalar(select(Explanation).where(Explanation.prediction_id == item.id))
     return {"id": str(item.id), "patient_id": str(item.patient_id), "status": item.status, "result": item.result, "explanation_status": explanation.status if explanation else "EXPLANATION_UNAVAILABLE", "created_at": item.created_at}
 
 
 @router.get("/ml/predictions/{prediction_id}/explanation")
-def get_explanation(prediction_id: UUID, db: Session = Depends(get_db), _: User = Depends(require_roles(*REVIEW_ROLES))):
+def get_explanation(prediction_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(*REVIEW_ROLES))):
     explanation = db.scalar(select(Explanation).where(Explanation.prediction_id == prediction_id))
     if explanation is None:
         raise HTTPException(404, "Explanation not found")
     item = db.get(Prediction, prediction_id)
+    if item is not None:
+        ensure_patient_access(db, actor, item.patient_id)
     if explanation.status == "EXPLANATION_UNAVAILABLE" and item is not None:
         try:
             result = explain_prediction(db, item)

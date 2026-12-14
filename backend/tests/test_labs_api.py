@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app.models import Patient, UserRole
-from tests.conftest import TEST_PASSWORD, create_user
+from tests.conftest import TEST_PASSWORD, assign_test_patient, create_user
 
 
 def clinical_auth(client: TestClient, db_session) -> dict[str, str]:
@@ -15,6 +15,7 @@ def patient_id(db_session) -> str:
     patient = Patient(patient_reference="SYN-LAB-001", age=63, sex="unspecified", ckd_stage="G3b")
     db_session.add(patient)
     db_session.commit()
+    assign_test_patient(db_session, patient)
     return str(patient.id)
 
 

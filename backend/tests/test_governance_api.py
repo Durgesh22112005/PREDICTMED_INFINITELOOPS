@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.models import AuditLog, LabResult, Patient, UserRole
+from app.models import AuditLog, LabResult, Patient, User, UserRole
 from app.models.phase2 import DatasetVersion, PatientFeature
 from app.models.phase4 import CareGapAction, DriftEvent, Intervention, ReviewAction
 from tests.conftest import TEST_PASSWORD, create_user
@@ -179,6 +179,14 @@ def test_full_synthetic_patient_to_review_and_care_workflow(client, db_session):
                                         "sex": "unspecified", "ckd_stage": "G3a"})
     assert created_patient.status_code == 201, created_patient.text
     person = created_patient.json()
+    reviewer_user = db_session.scalar(select(User).where(User.email == "phase4-e2e-reviewer@example.com"))
+    analyst_user = db_session.scalar(select(User).where(User.email == "phase4-e2e-analyst@example.com"))
+    assigned_reviewer = client.post(f"/api/v1/patients/{person['id']}/assignments", headers=admin,
+                                    json={"user_id": str(reviewer_user.id)})
+    assert assigned_reviewer.status_code == 201, assigned_reviewer.text
+    assigned_analyst = client.post(f"/api/v1/patients/{person['id']}/assignments", headers=admin,
+                                   json={"user_id": str(analyst_user.id)})
+    assert assigned_analyst.status_code == 201, assigned_analyst.text
     csv_bytes = ("patient_reference,test_name,test_value,unit,observed_at,source\n"
                  "SYN-PHASE4-E2E,eGFR,52,mL/min/1.73m2,2025-01-01T00:00:00Z,SYNTHETIC_PHASE4_E2E\n").encode()
     ingestion = client.post("/api/v1/lab-results/ingest/csv", headers=reviewer,

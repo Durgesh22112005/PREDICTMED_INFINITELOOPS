@@ -81,6 +81,22 @@ class PatientHistory(BaseModel):
     lab_results: list["LabResultRead"]
 
 
+class PatientAssignmentCreate(BaseModel):
+    user_id: UUID
+
+
+class PatientAssignmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    patient_id: UUID
+    user_id: UUID
+    assigned_by_id: UUID | None
+    is_active: bool
+    assigned_at: datetime
+    revoked_at: datetime | None
+
+
 from app.schemas.labs import LabResultRead  # noqa: E402
 
 PatientHistory.model_rebuild()

@@ -1,0 +1,5 @@
+import { Bell, ChevronRight, UserRound } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext.jsx';
+const names = { dashboard: 'Dashboard', patients: 'Patient records', new: 'Register patient', laboratory: 'Laboratory records', upload: 'CSV ingestion', batches: 'Batch history', users: 'Team accounts', profile: 'My profile' };
+export function Topbar() { const location = useLocation(); const { user } = useAuth(); const parts = location.pathname.split('/').filter(Boolean); const title = names[parts.at(-1)] || 'Patient workspace'; return <header className="topbar"><div className="breadcrumbs"><Link to="/dashboard">PredictMed</Link><ChevronRight size={14} /><span>{title}</span></div><div className="topbar-right"><div className="system-status"><span className="online-dot" /> Workspace ready</div><button className="icon-button" aria-label="Notifications unavailable"><Bell size={18} /><span className="notification-dot" /></button><Link to="/profile" className="top-user"><div className="avatar small-avatar"><UserRound size={15} /></div><span>{user.full_name}</span></Link></div></header>; }

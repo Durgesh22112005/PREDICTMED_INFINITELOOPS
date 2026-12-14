@@ -1,0 +1,5 @@
+patient_reference,test_name,test_value,unit,observed_at,source
+SYN-QA-202612-A01,eGFR,55,mL/min/1.73m2,2026-06-15T09:00:00Z,SYNTHETIC QA
+SYN-QA-202612-A02,eGFR,54,unsupported-unit,2026-06-15T09:05:00Z,SYNTHETIC QA
+SYN-QA-UNKNOWN,eGFR,not-a-number,mL/min/1.73m2,not-a-date,SYNTHETIC QA INVALID
+SYN-QA-202612-A03,potassium,0,mmol/L,2026-06-15T09:15:00Z,SYNTHETIC QA

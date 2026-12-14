@@ -2,6 +2,7 @@
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+markers = ["postgres: opt-in checks against a disposable PostgreSQL test database"]
 
 [tool.ruff]
 line-length = 100

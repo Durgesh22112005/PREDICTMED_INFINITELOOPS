@@ -1,6 +1,6 @@
 """Patient CRUD, search, diagnosis, and longitudinal history APIs."""
 
-from datetime import timezone
+from datetime import datetime, timezone
 from math import ceil
 from uuid import UUID
 
@@ -14,19 +14,22 @@ from app.core.database import get_db
 from app.models.diagnosis import Diagnosis
 from app.models.enums import UserRole
 from app.models.patient import Patient
+from app.models.patient_assignment import PatientAssignment
 from app.models.user import User
 from app.schemas.labs import LabResultRead
 from app.schemas.patients import (
     DiagnosisCreate,
     DiagnosisRead,
     PatientCreate,
+    PatientAssignmentCreate,
+    PatientAssignmentRead,
     PatientHistory,
     PatientPage,
     PatientRead,
     PatientUpdate,
 )
 from app.services.audit import write_audit
-from app.services.patients import get_patient_or_404, paginate_patients
+from app.services.patients import ensure_patient_access, get_patient_or_404, paginate_patients
 
 router = APIRouter(prefix="/patients", tags=["patients"])
 READ_ROLES = (UserRole.ADMIN, UserRole.CLINICAL_REVIEWER, UserRole.CARE_MANAGER)
@@ -48,6 +51,8 @@ def create_patient(
     db.add(patient)
     try:
         db.flush()
+        if actor.role != UserRole.ADMIN:
+            db.add(PatientAssignment(patient_id=patient.id, user_id=actor.id, assigned_by_id=actor.id))
         write_audit(db, actor=actor, action="patient.created", entity_type="patient", entity_id=patient.id)
         db.commit()
         db.refresh(patient)
@@ -66,7 +71,7 @@ def list_patients(
     sort_by: str = Query(default="created_at"),
     sort_order: str = Query(default="desc", pattern="^(asc|desc)$"),
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*READ_ROLES)),
+    actor: User = Depends(require_roles(*READ_ROLES)),
 ) -> PatientPage:
     patients, total = paginate_patients(
         db,
@@ -76,6 +81,7 @@ def list_patients(
         ckd_stage=ckd_stage,
         sort_by=sort_by,
         sort_order=sort_order,
+        user=actor,
     )
     return PatientPage(items=patients, total=total, page=page, page_size=page_size, pages=ceil(total / page_size))
 
@@ -84,10 +90,14 @@ def list_patients(
 def search_patient(
     patient_reference: str = Query(min_length=1, max_length=100),
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*READ_ROLES)),
+    actor: User = Depends(require_roles(*READ_ROLES)),
 ) -> PatientRead:
     patient = db.scalar(select(Patient).where(Patient.patient_reference == patient_reference.strip()))
-    if patient is None:
+    if patient is None or (actor.role != UserRole.ADMIN and db.scalar(select(PatientAssignment.id).where(
+        PatientAssignment.patient_id == patient.id,
+        PatientAssignment.user_id == actor.id,
+        PatientAssignment.is_active.is_(True),
+    )) is None):
         raise HTTPException(status_code=404, detail="Patient not found")
     return patient
 
@@ -96,9 +106,9 @@ def search_patient(
 def get_patient(
     patient_id: UUID,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*READ_ROLES)),
+    actor: User = Depends(require_roles(*READ_ROLES)),
 ) -> PatientRead:
-    return get_patient_or_404(db, patient_id)
+    return ensure_patient_access(db, actor, patient_id)
 
 
 @router.patch("/{patient_id}", response_model=PatientRead)
@@ -108,7 +118,7 @@ def update_patient(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(*WRITE_ROLES)),
 ) -> PatientRead:
-    patient = get_patient_or_404(db, patient_id)
+    patient = ensure_patient_access(db, actor, patient_id)
     for field, value in changes.model_dump(exclude_unset=True).items():
         setattr(patient, field, value.strip() if isinstance(value, str) else value)
     write_audit(db, actor=actor, action="patient.updated", entity_type="patient", entity_id=patient.id)
@@ -121,9 +131,9 @@ def update_patient(
 def patient_history(
     patient_id: UUID,
     db: Session = Depends(get_db),
-    _: User = Depends(require_roles(*READ_ROLES)),
+    actor: User = Depends(require_roles(*READ_ROLES)),
 ) -> PatientHistory:
-    patient = get_patient_or_404(db, patient_id)
+    patient = ensure_patient_access(db, actor, patient_id)
     diagnoses = list(db.scalars(select(Diagnosis).where(Diagnosis.patient_id == patient_id).order_by(Diagnosis.diagnosed_at.asc().nullsfirst())))
     lab_results = sorted(patient.lab_results, key=lambda result: result.observed_at)
     return PatientHistory(patient=patient, diagnoses=diagnoses, lab_results=lab_results)
@@ -136,7 +146,7 @@ def add_diagnosis(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.CLINICAL_REVIEWER)),
 ) -> DiagnosisRead:
-    patient = get_patient_or_404(db, patient_id)
+    patient = ensure_patient_access(db, actor, patient_id)
     diagnosed_at = details.diagnosed_at
     if diagnosed_at is not None and diagnosed_at.tzinfo is None:
         diagnosed_at = diagnosed_at.replace(tzinfo=timezone.utc)
@@ -155,3 +165,63 @@ def add_diagnosis(
     db.commit()
     db.refresh(diagnosis)
     return diagnosis
+
+
+@router.get("/{patient_id}/assignments", response_model=list[PatientAssignmentRead])
+def list_patient_assignments(
+    patient_id: UUID,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(UserRole.ADMIN)),
+) -> list[PatientAssignment]:
+    get_patient_or_404(db, patient_id)
+    return list(db.scalars(select(PatientAssignment).where(PatientAssignment.patient_id == patient_id).order_by(PatientAssignment.assigned_at)))
+
+
+@router.post("/{patient_id}/assignments", response_model=PatientAssignmentRead, status_code=status.HTTP_201_CREATED)
+def assign_patient(
+    patient_id: UUID,
+    details: PatientAssignmentCreate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.ADMIN)),
+) -> PatientAssignment:
+    get_patient_or_404(db, patient_id)
+    user = db.get(User, details.user_id)
+    if user is None or not user.is_active or user.role not in {UserRole.CLINICAL_REVIEWER, UserRole.CARE_MANAGER, UserRole.DATA_ANALYST}:
+        raise HTTPException(status_code=422, detail="Assignment target must be an active reviewer, care manager, or data analyst")
+    assignment = db.scalar(select(PatientAssignment).where(
+        PatientAssignment.patient_id == patient_id, PatientAssignment.user_id == user.id
+    ))
+    if assignment is None:
+        assignment = PatientAssignment(patient_id=patient_id, user_id=user.id, assigned_by_id=actor.id)
+        db.add(assignment)
+    else:
+        assignment.is_active = True
+        assignment.revoked_at = None
+        assignment.assigned_at = datetime.now(timezone.utc)
+        assignment.assigned_by_id = actor.id
+    write_audit(db, actor=actor, action="patient.assignment_created", entity_type="patient", entity_id=patient_id,
+                metadata={"assigned_user_id": str(user.id)})
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
+@router.delete("/{patient_id}/assignments/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_patient_assignment(
+    patient_id: UUID,
+    user_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(UserRole.ADMIN)),
+) -> None:
+    get_patient_or_404(db, patient_id)
+    assignment = db.scalar(select(PatientAssignment).where(
+        PatientAssignment.patient_id == patient_id, PatientAssignment.user_id == user_id,
+        PatientAssignment.is_active.is_(True),
+    ))
+    if assignment is None:
+        raise HTTPException(status_code=404, detail="Patient assignment not found")
+    assignment.is_active = False
+    assignment.revoked_at = datetime.now(timezone.utc)
+    write_audit(db, actor=actor, action="patient.assignment_revoked", entity_type="patient", entity_id=patient_id,
+                metadata={"assigned_user_id": str(user_id)})
+    db.commit()

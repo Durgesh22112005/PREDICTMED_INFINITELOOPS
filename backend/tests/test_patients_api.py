@@ -60,3 +60,30 @@ def test_patient_reference_is_unique_and_age_is_valid(client: TestClient, db_ses
         json={"patient_reference": "SYN-AGE", "age": 140, "sex": "unspecified"},
         headers=auth,
     ).status_code == 422
+
+
+def test_patient_visibility_requires_assignment_and_admin_can_manage_it(client: TestClient, db_session) -> None:
+    owner = create_user(db_session, email="owner-assignment@example.com", role=UserRole.CARE_MANAGER)
+    other = create_user(db_session, email="other-assignment@example.com", role=UserRole.CARE_MANAGER)
+    admin = create_user(db_session, email="admin-assignment@example.com", role=UserRole.ADMIN)
+    owner_login = client.post("/api/v1/auth/login", json={"email": owner.email, "password": TEST_PASSWORD})
+    other_login = client.post("/api/v1/auth/login", json={"email": other.email, "password": TEST_PASSWORD})
+    admin_login = client.post("/api/v1/auth/login", json={"email": admin.email, "password": TEST_PASSWORD})
+    owner_headers = {"Authorization": f"Bearer {owner_login.json()['access_token']}"}
+    other_headers = {"Authorization": f"Bearer {other_login.json()['access_token']}"}
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    created = client.post("/api/v1/patients", headers=owner_headers,
+                          json={"patient_reference": "SYN-ASSIGNED-001", "age": 61, "sex": "unspecified"})
+    assert created.status_code == 201
+    patient = created.json()
+    assert client.get(f"/api/v1/patients/{patient['id']}", headers=other_headers).status_code == 404
+    assert client.get("/api/v1/patients", headers=other_headers).json()["total"] == 0
+
+    assigned = client.post(f"/api/v1/patients/{patient['id']}/assignments", headers=admin_headers,
+                           json={"user_id": str(other.id)})
+    assert assigned.status_code == 201, assigned.text
+    assert client.get(f"/api/v1/patients/{patient['id']}", headers=other_headers).status_code == 200
+    revoked = client.delete(f"/api/v1/patients/{patient['id']}/assignments/{other.id}", headers=admin_headers)
+    assert revoked.status_code == 204
+    assert client.get(f"/api/v1/patients/{patient['id']}", headers=other_headers).status_code == 404

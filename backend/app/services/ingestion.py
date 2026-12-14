@@ -14,6 +14,8 @@ from app.models.data_source import DataSource
 from app.models.ingestion_batch import IngestionBatch
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
+from app.models.patient_assignment import PatientAssignment
+from app.models.enums import UserRole
 from app.models.user import User
 from app.services.audit import write_audit
 from app.services.lab_validation import normalize_test_name, parse_observed_at, parse_positive_decimal, validate_unit
@@ -97,6 +99,13 @@ def process_csv_upload(db: Session, actor: User, upload: UploadFile) -> Ingestio
         patient.patient_reference: patient.id
         for patient in db.scalars(select(Patient).where(Patient.patient_reference.in_(references)))
     } if references else {}
+    allowed_patient_ids = None
+    if actor.role != UserRole.ADMIN:
+        allowed_patient_ids = set(db.scalars(select(PatientAssignment.patient_id).where(
+            PatientAssignment.user_id == actor.id,
+            PatientAssignment.is_active.is_(True),
+            PatientAssignment.patient_id.in_(patients.values()),
+        ))) if patients else set()
     issues: list[dict] = []
     accepted: list[LabResult] = []
 
@@ -107,6 +116,8 @@ def process_csv_upload(db: Session, actor: User, upload: UploadFile) -> Ingestio
         patient_id = patients.get(patient_reference)
         if patient_id is None:
             errors.append("Unknown or missing patient_reference")
+        elif allowed_patient_ids is not None and patient_id not in allowed_patient_ids:
+            errors.append("User is not assigned to this patient")
         try:
             canonical_test = normalize_test_name(values["test_name"])
             validate_unit(canonical_test, values["unit"])

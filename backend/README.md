@@ -83,6 +83,7 @@ All routes are under `/api/v1`. Protected routes require `Authorization: Bearer 
 | GET | `/patients/search` | ADMIN, CLINICAL_REVIEWER, CARE_MANAGER | Exact patient-reference search |
 | GET/PATCH | `/patients/{id}` | ADMIN, CLINICAL_REVIEWER, CARE_MANAGER | Retrieve/update patient |
 | GET | `/patients/{id}/history` | ADMIN, CLINICAL_REVIEWER, CARE_MANAGER | Diagnoses and chronological labs |
+| GET/POST/DELETE | `/patients/{id}/assignments[/{user_id}]` | ADMIN | Manage who can access a patient |
 | POST | `/patients/{id}/diagnoses` | ADMIN, CLINICAL_REVIEWER | Add a sourced diagnosis |
 | POST | `/lab-results` | ADMIN, CLINICAL_REVIEWER | Add one observation |
 | GET | `/lab-results/{id}` | ADMIN, CLINICAL_REVIEWER, CARE_MANAGER | Retrieve one observation |
@@ -91,7 +92,9 @@ All routes are under `/api/v1`. Protected routes require `Authorization: Bearer 
 | GET | `/lab-results/ingestion-batches` | ADMIN, CLINICAL_REVIEWER | Paginated ingestion history |
 | GET | `/lab-results/ingestion-batches/{id}` | ADMIN, CLINICAL_REVIEWER | Batch counts and validation errors |
 
-`DATA_ANALYST` has no access to the current patient-identifiable routes. Registration ignores caller-supplied roles. No endpoint can grant administrator status; use the CLI to bootstrap the first administrator.
+`DATA_ANALYST` cannot use patient or laboratory CRUD routes. Registration ignores caller-supplied roles. No endpoint can grant administrator status; use the CLI to bootstrap the first administrator.
+
+Patient-level access is also limited by explicit assignments. Administrators can list, create, and revoke assignments at `/api/v1/patients/{id}/assignments`; assignments can target clinical reviewers, care managers, and data analysts. Non-admin patient/lab access, TrustGuard, review, care-gap, agent, and orchestration requests are limited to assigned patients. A non-admin who creates a patient is assigned to it automatically. Analysts can run TrustGuard for assigned patients and read reports they created, but cannot use patient or lab CRUD routes.
 
 ## CSV format
 
@@ -135,7 +138,11 @@ All new routes are under `/api/v1` and require authentication:
 
 TrustGuard never deletes observations. Data-entry errors and possible duplicates are quarantined for review; statistical outlier flags are clinical-review warnings, not clinical abnormality thresholds. The documented data-quality score is `100 × (1 − unique rows with data-entry errors / rows checked)`; warnings do not lower it. Freshness age and required analytes are configurable with `DATA_FRESHNESS_DAYS` and `TRUSTGUARD_REQUIRED_LAB_TESTS`; when unset, those checks report `NOT_CONFIGURED`.
 
-The small `tests/fixtures/synthetic_demo_labs.csv` file contains 5 explicitly synthetic patient references, dated observations, and 2 intentionally invalid rows for isolated demonstration and tests. It is never seeded into the development database.
+The `tests/fixtures/synthetic_demo_labs.csv` fixture contains 5 explicitly synthetic patient references, dated observations, and 2 intentionally invalid rows for isolated demonstration and tests. It is never seeded into the development database.
+
+### Reproducible synthetic demonstration dataset
+
+Run `python scripts/generate_synthetic_ckd_demo.py` from `backend/` to create a deterministic, explicitly synthetic demonstration pack under `data/synthetic_demo/`: 1,000 patients, 20,000 laboratory observations, and 1,000 ML rows. `patients.csv` and `lab_observations.csv` exercise patient creation and CSV ingestion; `ml_training.csv` exercises data loading and training plumbing only. Its outcome is simulator-generated, not a clinical label, and the pack cannot establish clinical model validity. The pack README documents the generator seed and file schemas.
 
 Dataset imports require an explicit feature-to-column mapping, target-label column, documented label meaning and prediction horizon. Use a patient-group or time column to prevent leakage. Uploaded files are stored in `DATA_DIRECTORY/datasets` (default `backend/data/datasets`); model artifacts are stored under `DATA_DIRECTORY/models`. Keep real uploads pseudonymized and protect this directory like the database. Training and evaluation require verified labels; metrics are generated from the held-out test partition. Training results alone do not establish clinical validity.
 
@@ -157,7 +164,7 @@ Orchestration continues through data and trend agents when no model exists, reco
 
 ## Phase 4: review, care coordination, audit, and monitoring
 
-Migration `0008_phase4_governance` adds review cases and traceable action-history rows, evidence-backed care gaps, follow-up intervention records, drift comparison records, and correlation metadata on audit events. It is additive; it does not reset existing tables or delete existing rows.
+Migration `0008_phase4_governance` adds review cases and traceable action-history rows, evidence-backed care gaps, follow-up intervention records, drift comparison records, and correlation metadata on audit events. Migration `0009_patient_assignments` adds the patient-to-user grant table used by access checks. Both migrations are additive; they do not reset existing tables or delete existing rows.
 
 ### Human review
 
@@ -195,20 +202,22 @@ Every request receives an `X-Correlation-ID` response header; callers may supply
 
 ### Database tables added in Phase 4
 
-`review_cases`, `review_actions`, `care_gaps`, `care_gap_actions`, `interventions`, and `drift_events`. The existing `audit_logs` table receives nullable correlation IDs and structured metadata with legacy rows preserved. Phase 4 reuses the Phase 1–3 patient, lab, TrustGuard, feature, prediction, and agent tables.
+`review_cases`, `review_actions`, `care_gaps`, `care_gap_actions`, `interventions`, `drift_events`, and `patient_assignments`. The existing `audit_logs` table receives nullable correlation IDs and structured metadata with legacy rows preserved. Phase 4 reuses the Phase 1–3 patient, lab, TrustGuard, feature, prediction, and agent tables.
 
 ### Known limits
 
 - The included dataset fixture is synthetic software-test data. It is not a clinical CKD cohort and cannot establish useful clinical model performance.
 - Real-data training, SHAP output, prediction distribution, calibration, and drift comparison require appropriately governed source data and a stored dataset reference. Missing artifacts and unavailable values are returned as unavailable rather than fabricated.
 - Drift checks currently compare one numeric feature at a time with a two-sample KS test. They do not monitor production outcomes, establish causality, or declare model degradation.
-- Care managers are restricted to review cases and care gaps they created or were assigned. The current patient model has no individual clinician-to-patient assignment table; patient endpoints are protected by role, not a separate per-patient grant.
+- Administrators must explicitly assign existing patients to each user who needs access. The migration does not grant all existing patients to all users.
 - PostgreSQL is supported through `DATABASE_URL` and `docker compose`, while the local launcher uses SQLite. Do not point test commands at the development database; the test suite provisions isolated in-memory or temporary SQLite databases.
 
 ## Tests
 
-Tests use isolated in-memory or temporary SQLite databases. The migration test seeds legacy records and verifies they survive all migrations.
+Most tests use isolated in-memory or temporary SQLite databases. The migration test seeds legacy records and verifies they survive all migrations. The optional PostgreSQL integration test creates a unique temporary schema inside a dedicated database ending in `_test`, then drops only that schema.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
 ```
+
+To enable the PostgreSQL persistence test, set `PREDICTMED_PG_TEST_URL` to a dedicated test database, for example `postgresql+psycopg://test_user:YOUR_PASSWORD@localhost:5432/predictmed_test`, and run `python -m pytest tests/test_postgres_integration.py -q`. The test verifies PostgreSQL persistence for users, patients, assignments, and laboratory observations.
