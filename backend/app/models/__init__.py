@@ -8,9 +8,9 @@ from app.models.ingestion_batch import IngestionBatch
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
 from app.models.patient_assignment import PatientAssignment
-from app.models.phase3 import AgentDecision, AgentDefinition, AgentEvidence, AgentExecution, AgentStep, OrchestrationRun
-from app.models.phase4 import CareGap, CareGapAction, DriftEvent, Intervention, ReviewAction, ReviewCase
-from app.models.phase2 import (
+from app.models.agent_orchestration import AgentDecision, AgentDefinition, AgentEvidence, AgentExecution, AgentStep, OrchestrationRun
+from app.models.governance import CareGap, CareGapAction, DriftEvent, Intervention, ReviewAction, ReviewCase
+from app.models.intelligence import (
     DataQualityReport, DatasetVersion, Explanation, FeatureDefinition, ModelEvaluation,
     ModelVersion, PatientFeature, Prediction, PredictionEvidence, QuarantinedRecord,
     ValidationIssue, ValidationRun,

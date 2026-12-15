@@ -18,9 +18,9 @@ from app.core.database import get_db
 from app.models.enums import UserRole
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
-from app.models.phase2 import (DatasetVersion, FeatureDefinition, ModelEvaluation, ModelVersion, PatientFeature, Prediction,
+from app.models.intelligence import (DatasetVersion, FeatureDefinition, ModelEvaluation, ModelVersion, PatientFeature, Prediction,
                                ValidationIssue, ValidationRun)
-from app.models.phase4 import DriftEvent
+from app.models.governance import DriftEvent
 from app.models.user import User
 from app.schemas.governance import DriftCheckRequest
 from app.services.audit import write_audit

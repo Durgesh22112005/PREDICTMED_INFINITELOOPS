@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
-from app.models.phase2 import DataQualityReport, QuarantinedRecord, ValidationIssue, ValidationRun
+from app.models.intelligence import DataQualityReport, QuarantinedRecord, ValidationIssue, ValidationRun
 from app.models.user import User
 from app.services.audit import write_audit
 from app.services.lab_validation import normalize_test_name, parse_observed_at, parse_positive_decimal, validate_unit

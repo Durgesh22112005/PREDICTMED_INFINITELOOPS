@@ -11,7 +11,7 @@ from alembic.config import Config
 from app.core.config import get_settings
 
 
-def test_phase1_migration_preserves_existing_rows(monkeypatch) -> None:
+def test_foundation_migration_preserves_existing_rows(monkeypatch) -> None:
     temporary_directory = Path(".pytest_temp")
     temporary_directory.mkdir(exist_ok=True)
     database_path = temporary_directory / "migration_preservation.sqlite"
@@ -62,8 +62,8 @@ def test_phase1_migration_preserves_existing_rows(monkeypatch) -> None:
             assert "2024-01-01" in lab_row[4]
             assert connection.execute("SELECT action FROM audit_logs").fetchone() == ("legacy.event",)
             assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0009_patient_assignments",)
-            phase2_tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-            assert {"validation_runs", "patient_features", "dataset_versions", "predictions", "explanations", "agent_definitions", "orchestration_runs", "agent_executions", "agent_steps", "agent_evidence", "agent_decisions", "review_cases", "review_actions", "care_gaps", "care_gap_actions", "interventions", "drift_events", "patient_assignments"}.issubset(phase2_tables)
+            intelligence_tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            assert {"validation_runs", "patient_features", "dataset_versions", "predictions", "explanations", "agent_definitions", "orchestration_runs", "agent_executions", "agent_steps", "agent_evidence", "agent_decisions", "review_cases", "review_actions", "care_gaps", "care_gap_actions", "interventions", "drift_events", "patient_assignments"}.issubset(intelligence_tables)
             assert {"corrected_by", "correction_provenance"}.issubset({row[1] for row in connection.execute("PRAGMA table_info(quarantined_records)")})
     finally:
         get_settings.cache_clear()

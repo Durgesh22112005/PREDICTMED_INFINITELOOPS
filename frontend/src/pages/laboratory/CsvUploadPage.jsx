@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, CloudUpload, FileSpreadsheet, Upload, X } from 'lucide-react';
+import { ArrowLeft, CloudUpload, FileSpreadsheet, Upload, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useRef, useState } from 'react';
 import { labService } from '../../services/labService.js';

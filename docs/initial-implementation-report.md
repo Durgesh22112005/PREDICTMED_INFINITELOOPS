@@ -1,4 +1,4 @@
-# PredictMed Phase 1 implementation report
+# PredictMed Foundation Implementation Report
 
 ## Repository inspection
 
@@ -59,7 +59,7 @@ New files are contained in `frontend/` plus this report. The new frontend packag
 - Final backend test run: `38 passed, 1 skipped` in 39.10 seconds. The skipped test is the optional PostgreSQL integration test because `PREDICTMED_PG_TEST_URL` was not set; pytest fixtures remained isolated from the development database.
 - `npm run build` passes after the role-flow dashboard changes.
 - The running API health endpoint responded successfully. The first ADMIN account was created using the backend CLI after confirming no administrator existed; login, user-management access, audit access, and logout were verified against the configured database.
-- A synthetic QA input pack is prepared under `demo-data/phase1/` but has not yet been imported into the application.
+- A synthetic QA input pack is prepared under `demo-data/laboratory-ingestion/` but has not yet been imported into the application.
 - An additional isolated end-to-end API run passed **52 checks** against a disposable SQLite database: admin account creation and access, five patient registrations and assignment scoping, reviewer/care-manager/analyst permissions, valid CSV (20 accepted/0 failed), invalid CSV (1 accepted/3 failed with row errors), invalid login, logout/session revocation, and CORS preflight for the test UI. The test database and temporary API/frontend servers were removed afterward; the development PostgreSQL data was not used for these checks.
 - The temporary frontend `/login` route and JavaScript entry returned HTTP 200, and the temporary API health endpoint returned `ok`. No frontend test runner exists, so the build checks bundling but not React interaction. The Windows computer-use runtime failed twice during initialization (`failed to write kernel assets: OS error 3`), so browser sign-in and clicking each role workspace remain unverified. The disposable test servers and database were stopped and removed.
 

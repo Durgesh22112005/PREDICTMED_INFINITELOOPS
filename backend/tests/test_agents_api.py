@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.models import LabResult, Patient, UserRole
-from app.models.phase3 import AgentDefinition, AgentExecution, OrchestrationRun
+from app.models.agent_orchestration import AgentDefinition, AgentExecution, OrchestrationRun
 from tests.conftest import TEST_PASSWORD, create_user
 
 

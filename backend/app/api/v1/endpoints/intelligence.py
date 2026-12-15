@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pandas as pd
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from sqlalchemy import or_, select
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import require_roles
@@ -20,9 +20,9 @@ from app.models.enums import UserRole
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
 from app.models.patient_assignment import PatientAssignment
-from app.models.phase2 import (DataQualityReport, DatasetVersion, Explanation, ModelVersion, Prediction, PredictionEvidence, QuarantinedRecord, ValidationIssue, ValidationRun)
+from app.models.intelligence import (DataQualityReport, DatasetVersion, Explanation, ModelVersion, Prediction, PredictionEvidence, QuarantinedRecord, ValidationIssue, ValidationRun)
 from app.models.user import User
-from app.schemas.phase2 import (DatasetCreate, DatasetImportRead, DatasetRead, ModelTrainRequest, ObservationCorrection, PredictionRequest, QuarantineCorrectionRead, QuarantineRead, ValidationIssueRead, ValidationRunRead)
+from app.schemas.intelligence import (DatasetCreate, DatasetImportRead, DatasetRead, ModelTrainRequest, ObservationCorrection, PredictionRequest, QuarantineCorrectionRead, QuarantineRead, ValidationIssueRead, ValidationRunRead)
 from app.services.intelligence import derive_patient_features
 from app.services.explainability import ExplanationUnavailable, explain_prediction, global_importance
 from app.services.lab_validation import normalize_test_name, parse_observed_at, parse_positive_decimal, validate_unit
@@ -51,7 +51,7 @@ def validate_data(patient_id: UUID | None = None, db: Session = Depends(get_db),
 def validation_runs(db: Session = Depends(get_db), actor: User = Depends(require_roles(*DATA_ROLES))):
     query = select(ValidationRun).order_by(ValidationRun.started_at.desc()).limit(100)
     if actor.role != UserRole.ADMIN:
-        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        assigned = select(cast(PatientAssignment.patient_id, String)).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
         query = query.where(or_(ValidationRun.scope.in_(assigned), ValidationRun.created_by == actor.id))
     return list(db.scalars(query))
 
@@ -60,7 +60,7 @@ def validation_runs(db: Session = Depends(get_db), actor: User = Depends(require
 def quality_reports(db: Session = Depends(get_db), actor: User = Depends(require_roles(*DATA_ROLES))):
     query = select(DataQualityReport).join(ValidationRun, ValidationRun.id == DataQualityReport.run_id).order_by(DataQualityReport.created_at.desc()).limit(100)
     if actor.role != UserRole.ADMIN:
-        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        assigned = select(cast(PatientAssignment.patient_id, String)).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
         query = query.where(or_(ValidationRun.scope.in_(assigned), ValidationRun.created_by == actor.id))
     reports = list(db.scalars(query))
     return [{"id": str(x.id), "run_id": str(x.run_id), "summary": x.summary, "created_at": x.created_at} for x in reports]
@@ -72,7 +72,7 @@ def validation_issues(status_filter: str | None = None, db: Session = Depends(ge
     if status_filter:
         stmt = stmt.where(ValidationIssue.status == status_filter)
     if actor.role != UserRole.ADMIN:
-        assigned = select(PatientAssignment.patient_id).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
+        assigned = select(cast(PatientAssignment.patient_id, String)).where(PatientAssignment.user_id == actor.id, PatientAssignment.is_active.is_(True))
         stmt = stmt.where(ValidationRun.scope.in_(assigned))
     return list(db.scalars(stmt))
 
@@ -307,7 +307,7 @@ def model_history(db: Session = Depends(get_db), _: User = Depends(require_roles
 
 @router.get("/ml/evaluations")
 def evaluation_history(db: Session = Depends(get_db), _: User = Depends(require_roles(*ADMIN_DATA_ROLES))):
-    from app.models.phase2 import ModelEvaluation
+    from app.models.intelligence import ModelEvaluation
     items = db.scalars(select(ModelEvaluation).order_by(ModelEvaluation.created_at.desc()).limit(100)).all()
     return [{"id": str(x.id), "model_version_id": str(x.model_version_id), "metrics": x.metrics, "split_config": x.split_config, "created_at": x.created_at} for x in items]
 

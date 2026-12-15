@@ -14,11 +14,11 @@ from sqlalchemy.orm import Session
 
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
-from app.models.phase2 import (
+from app.models.intelligence import (
     DataQualityReport, Explanation, ModelEvaluation, ModelVersion, PatientFeature,
     Prediction, PredictionEvidence, ValidationIssue, ValidationRun,
 )
-from app.models.phase3 import (
+from app.models.agent_orchestration import (
     AgentDecision, AgentDefinition, AgentEvidence, AgentExecution, AgentStep,
     OrchestrationRun,
 )
@@ -425,9 +425,9 @@ def orchestrate(db: Session, patient_id: UUID, actor: User, idempotency_key: str
         if prediction_block_reason:
             _step(db, run, step_order, "prediction", "SKIPPED", ["model_evaluation", "feature_selection"], prediction_block_reason)
         else:
-            from app.api.v1.endpoints.phase2 import prediction as create_phase2_prediction
-            from app.schemas.phase2 import PredictionRequest
-            prediction_result = create_phase2_prediction(PredictionRequest(patient_id=patient_id), db, actor)
+            from app.api.v1.endpoints.intelligence import prediction as create_patient_prediction
+            from app.schemas.intelligence import PredictionRequest
+            prediction_result = create_patient_prediction(PredictionRequest(patient_id=patient_id), db, actor)
             context = load_context(db, patient, actor, features=context.features)
             prediction_status = prediction_result.get("status", "MODEL_NOT_TRAINED")
             _step(db, run, step_order, "prediction", "COMPLETED" if prediction_status == "PREDICTION_AVAILABLE" else "SKIPPED", ["model_evaluation", "feature_selection"], None if prediction_status == "PREDICTION_AVAILABLE" else prediction_status, refs=prediction_result.get("evidence_references", []))

@@ -13,10 +13,10 @@ from app.models.enums import UserRole
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
 from app.models.patient_assignment import PatientAssignment
-from app.models.phase2 import (DataQualityReport, DatasetVersion, Explanation, ModelVersion, PatientFeature,
+from app.models.intelligence import (DataQualityReport, DatasetVersion, Explanation, ModelVersion, PatientFeature,
                                Prediction, QuarantinedRecord, ValidationIssue, ValidationRun)
-from app.models.phase3 import AgentDecision, AgentExecution, AgentStep, OrchestrationRun
-from app.models.phase4 import CareGap, CareGapAction, Intervention, ReviewAction, ReviewCase
+from app.models.agent_orchestration import AgentDecision, AgentExecution, AgentStep, OrchestrationRun
+from app.models.governance import CareGap, CareGapAction, Intervention, ReviewAction, ReviewCase
 from app.models.user import User
 from app.schemas.governance import (CareGapActionRead, CareGapCreate, CareGapRead, CareGapStatus,
                                     CareGapUpdate, InterventionCompletion, InterventionCreate,

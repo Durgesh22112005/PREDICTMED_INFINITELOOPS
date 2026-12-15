@@ -6,7 +6,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.phase2 import DatasetVersion, ModelEvaluation, ModelVersion
+from app.models.intelligence import DatasetVersion, ModelEvaluation, ModelVersion
 
 
 class TrainingUnavailable(ValueError):

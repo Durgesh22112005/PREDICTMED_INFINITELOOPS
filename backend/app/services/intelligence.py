@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models.lab_result import LabResult
 from app.models.patient import Patient
-from app.models.phase2 import FeatureDefinition, PatientFeature
+from app.models.intelligence import FeatureDefinition, PatientFeature
 from app.models.user import User
 from app.services.audit import write_audit
 

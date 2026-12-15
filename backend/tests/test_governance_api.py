@@ -8,8 +8,8 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.models import AuditLog, LabResult, Patient, User, UserRole
-from app.models.phase2 import DatasetVersion, PatientFeature
-from app.models.phase4 import CareGapAction, DriftEvent, Intervention, ReviewAction
+from app.models.intelligence import DatasetVersion, PatientFeature
+from app.models.governance import CareGapAction, DriftEvent, Intervention, ReviewAction
 from tests.conftest import TEST_PASSWORD, create_user
 
 

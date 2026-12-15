@@ -19,11 +19,14 @@ const ACTIONS = {
     { to: '/users', label: 'Create team account', detail: 'Set roles and account access', icon: UserPlus },
     { to: '/patients/new', label: 'Register patient', detail: 'Add a patient record', icon: Users },
     { to: '/laboratory/upload', label: 'Import laboratory CSV', detail: 'Review accepted and failed rows', icon: UploadCloud },
+    { to: '/trustguard', label: 'Review data quality', detail: 'Open TrustGuard validation results', icon: ShieldCheck },
+    { to: '/ml/datasets', label: 'Manage datasets', detail: 'Inspect imports and label readiness', icon: FileSpreadsheet },
   ],
   CLINICAL_REVIEWER: [
     { to: '/patients/new', label: 'Register patient', detail: 'Add a patient record', icon: UserPlus },
     { to: '/patients', label: 'Review patients', detail: 'Open your assigned patient list', icon: ClipboardList },
     { to: '/laboratory/upload', label: 'Import laboratory CSV', detail: 'Review row-level ingestion results', icon: UploadCloud },
+    { to: '/trustguard', label: 'Run TrustGuard', detail: 'Validate assigned patient observations', icon: ShieldCheck },
   ],
   CARE_MANAGER: [
     { to: '/patients/new', label: 'Register patient', detail: 'You’ll be assigned access automatically', icon: UserPlus },
@@ -32,6 +35,8 @@ const ACTIONS = {
   ],
   DATA_ANALYST: [
     { to: '/profile', label: 'Review your profile', detail: 'Check your account and role', icon: UserRound },
+    { to: '/trustguard', label: 'Review data quality', detail: 'See accessible TrustGuard results', icon: ShieldCheck },
+    { to: '/ml/datasets', label: 'Manage datasets', detail: 'Inspect dataset readiness and imports', icon: FileSpreadsheet },
   ],
 };
 

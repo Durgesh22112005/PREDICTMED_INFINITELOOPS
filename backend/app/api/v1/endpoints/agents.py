@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import require_roles
 from app.core.database import get_db
 from app.models.enums import UserRole
-from app.models.phase3 import AgentDecision, AgentDefinition, AgentEvidence, AgentExecution, AgentStep, OrchestrationRun
+from app.models.agent_orchestration import AgentDecision, AgentDefinition, AgentEvidence, AgentExecution, AgentStep, OrchestrationRun
 from app.models.patient_assignment import PatientAssignment
 from app.models.user import User
 from app.schemas.agents import AgentDefinitionRead, AgentEvidenceRead, AgentExecutionRead, AgentRunRequest, OrchestrationRequest

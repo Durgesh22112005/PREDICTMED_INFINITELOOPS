@@ -5,7 +5,7 @@ from pathlib import Path
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from app.models.phase2 import DatasetVersion, ModelVersion, Prediction, PredictionEvidence
+from app.models.intelligence import DatasetVersion, ModelVersion, Prediction, PredictionEvidence
 
 
 class ExplanationUnavailable(ValueError):

@@ -1,4 +1,4 @@
-import { Activity, BarChart3, FlaskConical, LayoutDashboard, LogOut, ShieldCheck, Users, UserRound, UploadCloud, X } from 'lucide-react';
+import { Activity, BarChart3, Database, FlaskConical, LayoutDashboard, LogOut, ShieldCheck, Users, UserRound, UploadCloud, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { roleLabel } from '../../utils/format.js';
@@ -13,6 +13,22 @@ const NAV_GROUPS = [
   { title: 'LAB OPERATIONS', links: [
     { to: '/laboratory/upload', label: 'CSV ingestion', icon: UploadCloud, roles: ['ADMIN', 'CLINICAL_REVIEWER'] },
     { to: '/laboratory/batches', label: 'Batch history', icon: Activity, roles: ['ADMIN', 'CLINICAL_REVIEWER'] },
+  ] },
+  { title: 'TRUSTGUARD', links: [
+    { to: '/trustguard', label: 'Validation dashboard', icon: ShieldCheck, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'DATA_ANALYST'] },
+    { to: '/trustguard/runs', label: 'Validation runs', icon: Activity, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'DATA_ANALYST'] },
+    { to: '/trustguard/issues', label: 'Data quality issues', icon: FlaskConical, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'DATA_ANALYST'] },
+    { to: '/trustguard/quarantine', label: 'Quarantine', icon: ShieldCheck, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'DATA_ANALYST'] },
+    { to: '/trustguard/reports', label: 'Quality reports', icon: BarChart3, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'DATA_ANALYST'] },
+  ] },
+  { title: 'CKD INTELLIGENCE', links: [
+    { to: '/patients', label: 'Patient timelines', icon: Activity, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
+  ] },
+  { title: 'ML INTELLIGENCE', links: [
+    { to: '/ml/datasets', label: 'Datasets', icon: Database, roles: ['ADMIN', 'DATA_ANALYST'] },
+    { to: '/ml/training', label: 'Model training', icon: BarChart3, roles: ['ADMIN', 'DATA_ANALYST'] },
+    { to: '/ml/models', label: 'Model registry', icon: ShieldCheck, roles: ['ADMIN', 'DATA_ANALYST'] },
+    { to: '/ml/evaluations', label: 'Evaluations', icon: Activity, roles: ['ADMIN', 'DATA_ANALYST'] },
   ] },
   { title: 'ADMINISTRATION', links: [{ to: '/users', label: 'Team accounts', icon: ShieldCheck, roles: ['ADMIN'] }] },
   { title: 'ACCOUNT', links: [{ to: '/profile', label: 'My profile', icon: UserRound, roles: null }] },
