@@ -1,206 +1,225 @@
 <div align="center">
 
-# PredictMed — CKD Deterioration Intelligence
+# 🩺 PredictMed — CKD Deterioration Intelligence
 
-**Governed clinical decision-support platform combining data quality validation, longitudinal feature engineering, explainable ML, deterministic specialist agents, and human-in-the-loop care coordination.**
+### *Human-in-the-Loop Clinical Decision-Support, TrustGuard Data Governance & Deterministic Agentic Orchestration*
 
-Built by **Team INFINITELOOPS**
+**Built by Team INFINITELOOPS**
 
-![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%2B-336791?style=for-the-badge&logo=postgresql&logoColor=white)
-![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)
-![Vite](https://img.shields.io/badge/Vite-6-646CFF?style=for-the-badge&logo=vite&logoColor=white)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-ML%20%2B%20SHAP-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)
+[![Python 3.11](https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![SQLAlchemy 2.0](https://img.shields.io/badge/SQLAlchemy-2.0-D71F00?style=for-the-badge&logo=sqlalchemy&logoColor=white)](https://www.sqlalchemy.org/)
+[![PostgreSQL 16+](https://img.shields.io/badge/PostgreSQL-16%2B-336791?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![React 18](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
+[![Vite 6](https://img.shields.io/badge/Vite-6-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![scikit-learn + SHAP](https://img.shields.io/badge/ML-scikit--learn%20%2B%20SHAP-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
 
-[Architecture](#-system-architecture) •
-[Capabilities](#-platform-phases--capabilities) •
-[RBAC & Workflow](#-role-based-access-control-rbac) •
+[Why PredictMed](#-why-predictmed) •
+[Architecture](#%EF%B8%8F-system-architecture) •
+[4-Phase Capabilities](#-platform-phases--deep-dive) •
+[RBAC & Clinical Workflow](#-role-based-access-control--workflow) •
 [Quick Start](#-quick-start-local-development) •
-[Testing](#-verification--testing) •
-[Docs](#-documentation-index)
+[Testing](#-verification--test-suites) •
+[Reference](#-technical-reference)
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **Clinical & Governance Notice:** PredictMed is a **human-in-the-loop clinical decision-support software system**, not an autonomous diagnostic or prescribing engine.
-> - **Explicit model gate:** Trained ML models remain inactive until a `CLINICAL_REVIEWER` reviews evaluation evidence and explicitly activates a single deployment slot.
-> - **No fabricated outputs:** When no approved model, verified dataset, or explanation artifact exists, endpoints explicitly return status states (such as `MODEL_NOT_TRAINED` or `EXPLANATION_UNAVAILABLE`).
-> - **Synthetic QA fixtures:** All CSV files under [`demo-data/`](demo-data/) are synthetic software-test datasets and do not establish clinical model validity.
+> **Clinical Safety & Governance First**
+> - **Decision support, never autonomous care:** Every automated workflow, priority score, and follow-up suggestion retains `human_review_required: true` and requires an explicit decision from an authorized human reviewer.
+> - **Explicit model activation gate:** Training an ML model never activates it for patient predictions. A `CLINICAL_REVIEWER` must inspect held-out metrics, feature version compatibility (`v1.1`), and dataset provenance before activating the single `model_deployments` slot.
+> - **Zero silent fabrication:** When an approved model, verified dataset, or explanation artifact is missing, the API explicitly returns `MODEL_NOT_TRAINED`, `DATASET_NOT_CONFIGURED`, or `EXPLANATION_UNAVAILABLE` instead of synthetic fallback scores.
+> - **Synthetic QA data only:** All files in [`demo-data/`](demo-data/) are deterministic software-QA fixtures and must never be treated as clinical cohort evidence.
 
 ---
 
-## Overview
+## 💡 Why PredictMed?
 
-Chronic Kidney Disease (CKD) monitoring requires tracking noisy longitudinal lab records, catching data-entry errors before modeling, enforcing strict role boundaries across clinical and data teams, and keeping every automated insight auditable by a clinician.
+In Chronic Kidney Disease (CKD) care, deterioration signals are often buried inside messy, multi-source laboratory feeds—mixed units, duplicate entries, missing analytes, and irregular sampling intervals. Standard ML prototypes skip provenance, silently coerce units, auto-deploy unverified models, and expose raw predictions without clinical governance.
 
-**PredictMed** solves this across four integrated layers:
+**PredictMed** is engineered from the ground up around **clinical data trustworthiness, strict role boundaries, and end-to-end auditability**:
 
-1. **Traceable Ingestion & Patient History** — Capture demographics, sourced diagnoses, and single or bulk CSV laboratory observations while preserving row-level provenance and validation errors.
-2. **TrustGuard Quality Gate & Governed ML** — Quarantine suspect observations without deleting source records, derive versioned longitudinal features (`v1.1` excludes unresolved quarantine), train leakage-checked Logistic Regression / Random Forest models, and generate SHAP explanations.
-3. **Six Deterministic Local Agents** — Run transparent, reproducible Python specialist agents (no external LLM dependency) with persisted step traces, idempotency keys, retries, and evidence links.
-4. **Human Review, Care Gaps & Drift Monitoring** — Route predictions and quality alerts into clinical review queues, reviewer-approved follow-up interventions, correlation-tracked audit logs (`X-Correlation-ID`), and Kolmogorov–Smirnov feature drift checks.
+| Engineering Pillar | How PredictMed Enforces It |
+| :--- | :--- |
+| **Non-Destructive Quality Gate** | **TrustGuard** never deletes suspicious rows; it quarantines data-entry errors, preserves raw source strings, scores batch quality, and requires provenance-logged corrections before releasing records. |
+| **Unit-Safe Feature Store** | Feature engineering (`v1.1`, **44 longitudinal descriptors**) refuses to compute slopes across mixed units (`MIXED_UNITS`) or sparse histories (`INSUFFICIENT_HISTORY`) and excludes unresolved quarantined labs. |
+| **Leakage-Aware, Gated ML** | Dataset imports enforce patient-group/time split columns and documented target definitions; model activation requires explicit `CLINICAL_REVIEWER` sign-off in `model_deployments`. |
+| **Zero-LLM Deterministic Agents** | Six local Python specialist agents execute reproducibly against persisted database records with idempotency keys, retry handling, step traces, and linked evidence IDs. |
+| **Full Governance Loop** | Predictions flow into assignable human review cases, reviewer-approved care-gap follow-up interventions, correlation-tagged audit trails (`X-Correlation-ID`), and Kolmogorov–Smirnov drift monitoring. |
 
 ---
 
-## System Architecture
+## 🏗️ System Architecture
 
 ```mermaid
-flowchart LR
-    UI["React 18 + Vite UI<br/>(Role-Gated Workspaces)"] -->|JWT + X-Correlation-ID| API["FastAPI /api/v1<br/>(RBAC + Patient Assignment Checks)"]
-
-    subgraph Core["Backend Services & Governance Pipeline"]
-        direction TB
-        P1["1. Ingestion & Records<br/>Patients, Diagnoses, Lab CSV"]
-        P2["2. TrustGuard & Features<br/>Non-Destructive Quarantine + v1.1 Features"]
-        P3["3. Governed ML & SHAP<br/>Dataset QA -> Train -> Reviewer Activation"]
-        P4["4. 6 Deterministic Agents<br/>Ordered Orchestration + Evidence Graph"]
-        P5["5. Human Review & Care Gaps<br/>Reviewer Decisions + Follow-Up Approvals"]
-        P1 --> P2 --> P3 --> P4 --> P5
+flowchart TB
+    subgraph Client["🖥️ Frontend SPA — React 18 · Vite 6 · React Router 7 · Recharts"]
+        UI_AUTH["Auth & Role-Gated Shell"]
+        UI_CLIN["Patient Timelines · Lab CSV · Care & Review Workflow"]
+        UI_QA["TrustGuard Quarantine · ML Workspace · Model Approval"]
+        UI_OPS["6-Agent Console · Orchestrations · Audit & Drift Monitoring"]
     end
 
-    API --> Core
-    Core --> DB[("PostgreSQL 16+ / SQLite QA<br/>Alembic Migrations 0001–0012")]
-    Core --> ART["Local Artifact Store<br/>(Datasets + Joblib Models + Audit Logs)"]
+    UI_AUTH & UI_CLIN & UI_QA & UI_OPS -->|"Axios + Bearer JWT + X-Correlation-ID"| GW
+
+    subgraph API["⚡ FastAPI Backend — /api/v1"]
+        GW["RBAC + Per-Patient Assignment Guard + Correlation Middleware"]
+        subgraph Services["Core Domain Engines"]
+            S1["Phase 1: Ingestion & Provenance<br/>12 CKD Analytes · Unit Checks · Batch Errors"]
+            S2["Phase 2: TrustGuard & Feature Store<br/>Quality Score · Quarantine · v1.1 44 Features"]
+            S3["Phase 2: Governed ML & SHAP<br/>LogReg / RandomForest · Single Active Slot"]
+            S4["Phase 3: 6 Deterministic Agents<br/>Idempotent Steps · Evidence Graph"]
+            S5["Phase 4: Review, Care Gaps & Drift<br/>Human Approvals · KS Drift · Audit Trail"]
+            S1 --> S2 --> S3 --> S4 --> S5
+        end
+        GW --> Services
+    end
+
+    Services --> DB[("🗄️ PostgreSQL 16+ / SQLite QA<br/>SQLAlchemy 2.0 · Alembic 0001–0012")]
+    Services --> STORE["📦 Local Artifact Storage<br/>DATA_DIRECTORY/datasets & models"]
 ```
 
 ---
 
-## Platform Phases & Capabilities
+## 🚀 Platform Phases & Deep Dive
 
-### Phase 1 — Core Foundation, RBAC & Laboratory Ingestion
-- **Authentication & Sessions:** Argon2 password hashing (`pwdlib[argon2]`), signed JWT access tokens (`PyJWT`), session tracking, and token revocation on logout or account deactivation.
-- **Patient & Clinical Records:** Paginated search, patient demographics, sourced CKD diagnoses, and chronological lab histories scoped by role and per-patient assignments.
-- **CSV Ingestion Engine:** Validates headers, analyte units (no silent unit conversion), and row limits (`MAX_CSV_UPLOAD_BYTES`, default 5 MiB), retaining row-level error reports per ingestion batch.
+### 1️⃣ Phase 1 — Core Foundation, RBAC & Laboratory Ingestion
+- **Hardened Authentication:** Argon2 password hashing (`pwdlib[argon2]`), 12+ character admin password policy, signed JWTs (`PyJWT`), session persistence (`user_sessions`), and instant token revocation on logout or account deactivation.
+- **Scoped Patient Records:** Demographics, sourced CKD diagnoses, and chronological observations gated by both **user role** and **explicit per-patient assignments** (`0009_patient_assignments`).
+- **12-Analyte CSV Ingestion:** Validates UTF-8 CSV headers (`patient_reference`, `test_name`, `test_value`, `unit`, `observed_at`, `source`), enforces finite positive `Decimal` precision and strict per-analyte unit rules (no silent conversion), and persists row-level error reports per ingestion batch.
 
-### Phase 2 — TrustGuard, Feature Store & Governed ML
-- **TrustGuard Validation:** Flags missingness, unit mismatches, duplicates, stale records (`DATA_FRESHNESS_DAYS`), and statistical warnings. Computes documented data-quality scores (`100 × (1 − unique rows with data-entry errors / rows checked)`) and quarantines erroneous rows rather than deleting them.
-- **Correction & Revalidation:** Analysts/reviewers correct quarantined records with full provenance and re-run validation to release eligible observations back into feature generation.
-- **Leakage-Aware ML Pipeline:** Dataset imports enforce explicit feature mapping, target label definition, prediction horizon, and group/time split columns. Supports Logistic Regression and Random Forest training with held-out metrics, calibration summaries, and SHAP explanations.
-- **Reviewer-Gated Deployment:** A single active `model_deployments` slot controls prediction availability; newly trained models never overwrite the active clinical model automatically.
+### 2️⃣ Phase 2 — TrustGuard, Longitudinal Features & Governed ML
+- **TrustGuard Quality Engine:** Evaluates completeness, unit integrity, duplicates, configurable freshness (`DATA_FRESHNESS_DAYS`), and required analytes (`TRUSTGUARD_REQUIRED_LAB_TESTS`), computing:
+  $$\text{Data Quality Score} = 100 \times \left(1 - \frac{\text{unique rows with data-entry errors}}{\text{rows checked}}\right)$$
+- **Quarantine & Correction Provenance:** Erroneous rows are quarantined (`QuarantinedRecord`) rather than discarded. Corrected values retain edit provenance and re-enter feature calculation only after passing revalidation (`released_after_revalidation`).
+- **44 Versioned Longitudinal Features (`v1.1`):** Across `eGFR`, `serum_creatinine`, `BUN`, and `UACR`, derives 11 transparent metrics per analyte (latest, previous, recent change, baseline deviation, least-squares annual slope, population std dev, intervals, gaps, observation frequency, and days since latest).
+- **Governed ML & SHAP:** Supports Logistic Regression and Random Forest training on verified datasets with patient-group/time split checks, held-out evaluations, calibration reporting, SHAP feature attributions, and single-slot reviewer activation.
 
-### Phase 3 — Six Deterministic Specialist Agents
-All agents run locally in deterministic Python (`backend/app/services/agents.py`) and reuse persisted Phase 2 services, writing immutable `agent_executions`, `agent_steps`, and `agent_evidence` records:
+### 3️⃣ Phase 3 — Six Deterministic Specialist Agents & Orchestration
+No external LLM calls or stochastic prompts—every specialist agent runs deterministic Python logic (`backend/app/services/agents.py`) and writes immutable trace records (`agent_definitions`, `agent_executions`, `agent_steps`, `agent_evidence`, `orchestration_runs`):
 
-| Code | Specialist Agent | Core Responsibility |
-| --- | --- | --- |
-| `data_quality` | **Data Quality Agent** | Summarizes TrustGuard validation scores, missingness, issues, and quarantine actions |
-| `trend_shift` | **Trend Shift Agent** | Analyzes longitudinal lab changes, patient baselines, and observation gaps |
-| `feature_selection` | **Feature Selection Agent** | Evaluates available derived features, reliability, and metadata-based leakage risks |
-| `model_evaluation` | **Model Evaluation Agent** | Reports persisted held-out metrics, calibration evidence, and configured deployment gates |
-| `explanation` | **Explanation Agent** | Summarizes persisted predictions and actual SHAP feature attributions when available |
-| `review_prioritization` | **Review Prioritization Agent** | Computes transparent review priority suggestions while retaining `human_review_required: true` |
+| Order / Code | Agent Name | Input & Evidence Scope | Output & Safeguard |
+| :--- | :--- | :--- | :--- |
+| `data_quality` | **Data Quality Agent** | TrustGuard runs, reports, issues, quarantine state | Quality summary & remediation recommendations (`validation_run:*` refs) |
+| `trend_shift` | **Trend Shift Agent** | Longitudinal lab timelines & baselines | Shift & observation-gap findings without diagnostic claims |
+| `feature_selection` | **Feature Selection Agent** | Versioned `v1.1` features & dataset metadata | Feature availability, `MIXED_UNITS` / leakage metadata flags |
+| `model_evaluation` | **Model Evaluation Agent** | `ModelVersion`, `ModelEvaluation`, deployment gate | Held-out metrics, calibration evidence & activation readiness |
+| `explanation` | **Explanation Agent** | Persisted `Prediction` & SHAP `Explanation` | Grounded feature attributions or explicit `EXPLANATION_UNAVAILABLE` |
+| `review_prioritization` | **Review Prioritization Agent** | Combined data, model & explanation statuses | Transparent workflow priority (`human_review_required: true` always enforced) |
 
-### Phase 4 — Clinical Review, Care Coordination & Monitoring
-- **Human Review Queue:** Supports `PENDING` → `IN_REVIEW` → `APPROVED` / `REJECTED` / `ESCALATED` transitions with mandatory reviewer assignment, notes, and linked evidence snapshots.
-- **Care Gaps & Follow-Up Interventions:** Evidence-linked care-gap suggestions (`OPEN`, `ASSIGNED`, `IN_PROGRESS`, `COMPLETED`, `CLOSED`) whose follow-up actions require explicit `CLINICAL_REVIEWER` or `ADMIN` approval before a Care Manager can mark completion.
-- **Audit & Drift Monitoring:** Admin audit logs (`X-Correlation-ID` on every response), data-quality trends, model evaluation tracking, and two-sample Kolmogorov–Smirnov (`scipy`) drift checks between imported reference columns and persisted patient features.
+> **Graceful Degradation:** When no model is deployed, ordered orchestrations still execute upstream data and trend agents, record the prediction step as skipped, and surface the case for human review.
 
----
-
-## Role-Based Access Control (RBAC)
-
-Access is enforced on **both backend API endpoints and frontend routes** (see [`docs/role-workflow-guide.md`](docs/role-workflow-guide.md)):
-
-| Role | Primary Responsibilities | Key Restrictions |
-| --- | --- | --- |
-| **Admin** | Manage user accounts, assign patients/reviewers/care managers, inspect audit logs, import labs, train/inspect ML records, record governance approvals, revoke model activation | Cannot record diagnoses/CKD stage, request new patient predictions, or activate models |
-| **Clinical Reviewer** | Record diagnoses & labs for assigned patients, correct quarantine, **approve & activate ML models**, request predictions, run agents/orchestrations, decide review & follow-up approvals | Cannot manage user accounts or grant patient access; cannot decide another reviewer's assigned case |
-| **Care Manager** | Register/maintain basic patient demographics, view assigned patients & saved predictions, open review requests, schedule & complete **approved** follow-up care-gap actions | Cannot record diagnoses/labs, import lab CSVs, request predictions, approve models, or make clinical decisions |
-| **Data Analyst** | Correct/revalidate **reference-only** TrustGuard quarantine scopes, import ML datasets, train models, inspect evaluations & data/model monitoring | Cannot open patient clinical pages, view patient identities, request predictions, or activate models |
+### 4️⃣ Phase 4 — Human Review, Care Coordination & Drift Monitoring
+- **Human Review Queue (`review_cases`):** Full lifecycle (`PENDING` → `IN_REVIEW` → `APPROVED` / `REJECTED` / `ESCALATED`) with mandatory reviewer assignment, note-backed transitions, and an aggregated `/evidence` endpoint combining timeline, TrustGuard, features, prediction/SHAP, and orchestration traces.
+- **Care Gaps & Follow-Up Interventions (`care_gaps`, `interventions`):** Evidence-linked care gaps (`OPEN` → `ASSIGNED` → `IN_PROGRESS` → `COMPLETED` / `CLOSED`) and `FOLLOW_UP` tasks. Each proposed intervention requires explicit `CLINICAL_REVIEWER` or `ADMIN` approval before a `CARE_MANAGER` can record completion.
+- **Audit & Drift Monitoring:** Every request/response carries `X-Correlation-ID` into structured `audit_logs` (Admin-only view). Monitoring endpoints surface persisted data-quality trends, model evaluation/prediction counts, and two-sample Kolmogorov–Smirnov (`scipy`) drift comparisons (`drift_events`, minimum 5 samples per side).
 
 ---
 
-## Tech Stack
+## 🔐 Role-Based Access Control & Workflow
 
-| Component | Stack & Key Libraries |
-| --- | --- |
-| **API Server** | Python 3.11 · FastAPI · Starlette · Uvicorn · Pydantic v2 · pydantic-settings |
-| **Database & Migrations** | PostgreSQL 16+ (`psycopg[binary]` 3) · SQLAlchemy 2.0 · Alembic (`0001`–`0012`) · SQLite (local/test isolation) |
-| **Data Science & ML** | Pandas · NumPy · SciPy · scikit-learn · joblib · SHAP |
-| **Frontend SPA** | React 18 · Vite 6 · React Router 7 · Axios · Recharts · Lucide React |
-| **QA & Tooling** | `pytest` · `httpx` · `vitest` · `@testing-library/react` · `jsdom` · `eslint` · Docker Compose |
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Admin as 🛡️ Admin
+    actor Analyst as 📊 Data Analyst
+    actor Reviewer as 🩺 Clinical Reviewer
+    actor Manager as 🤝 Care Manager
+
+    Admin->>Admin: Create team accounts & assign patient access
+    Admin->>Reviewer: Import source labs CSV -> TrustGuard flags errors
+    Analyst->>Analyst: Correct & revalidate scoped quarantine (ref-only)
+    Analyst->>Analyst: Import QA/verified dataset & train ML model
+    Reviewer->>Reviewer: Inspect evaluation & activate model_deployments slot
+    Reviewer->>Reviewer: Request prediction + run 6-agent orchestration
+    Reviewer->>Manager: Approve review case & approve care-gap follow-up
+    Manager->>Manager: Schedule & complete approved follow-up actions
+```
+
+### Permission Matrix
+
+| Capability | Admin | Clinical Reviewer | Care Manager | Data Analyst |
+| :--- | :---: | :---: | :---: | :---: |
+| Manage users, roles & patient assignments | ✅ | ❌ | ❌ | ❌ |
+| View & edit assigned patient demographics | ✅ | ✅ | ✅ *(age/sex)* | ❌ *(ref-only)* |
+| Record diagnoses & CKD stage | ❌ | ✅ | ❌ | ❌ |
+| Upload lab CSVs & add lab observations | ✅ | ✅ | ❌ | ❌ |
+| Correct/revalidate TrustGuard quarantine | ✅ | ✅ | ❌ | ✅ *(scoped)* |
+| Import ML datasets & train models | ✅ | ❌ | ❌ | ✅ |
+| **Approve & activate ML model deployment** | ❌ *(can revoke)* | ✅ | ❌ | ❌ |
+| Request new patient predictions | ❌ | ✅ | ❌ *(read saved)* | ❌ |
+| Run agents & orchestrations | ✅ | ✅ | ✅ | ❌ |
+| Approve review cases & follow-up actions | ✅ | ✅ | ❌ | ❌ |
+| Schedule & complete approved care-gap tasks | ✅ | ✅ | ✅ *(assigned)* | ❌ |
+| View Admin audit logs (`/monitoring/audit`) | ✅ | ❌ | ❌ | ❌ |
 
 ---
 
-## Repository Structure
+## 🛠️ Tech Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Backend API** | Python `3.11` · FastAPI `0.168.4` · Starlette `1.11.2` · Uvicorn · Pydantic `v2` · `pydantic-settings` |
+| **Persistence** | PostgreSQL `16+` (`psycopg[binary] 3`) · SQLAlchemy `2.0` · Alembic (`0001`–`0012`) · SQLite (local/test isolation) |
+| **ML & Analytics** | `pandas` · `numpy` · `scipy` · `scikit-learn` · `joblib` · `shap` |
+| **Security** | `pwdlib[argon2]` · `PyJWT` · `email-validator` · Per-patient assignment & role guards |
+| **Frontend SPA** | React `18.3` · Vite `6.0` · React Router `7.18` · Axios `1.7` · Recharts `3.11` · Lucide React |
+| **Quality & CI** | `pytest 9.2` · `httpx` · `vitest 5.1` · `@testing-library/react` · `jsdom` · `eslint 9` · Docker Compose |
+
+---
+
+## 📁 Repository Structure
 
 ```text
 PredictMed(InfiniteLoops)/
 ├── backend/
-│   ├── alembic/versions/          # 12 additive schema & backfill migrations (0001–0012)
+│   ├── alembic/versions/              # 12 additive migrations (0001 initial -> 0012 coordination)
 │   ├── app/
-│   │   ├── api/v1/endpoints/      # health, auth, users, patients, lab_results, intelligence, agents, review, monitoring
-│   │   ├── core/                  # Settings, DB engine, logging, correlation IDs, Argon2/JWT security
-│   │   ├── models/                # SQLAlchemy ORM models (Phase 1–4 + agent orchestration)
-│   │   ├── schemas/               # Pydantic v2 request/response contracts
-│   │   ├── services/              # TrustGuard, ingestion, intelligence, ML training, deployment, SHAP, agents, audit
-│   │   ├── cli.py                 # Admin bootstrap CLI (`create-admin`)
-│   │   └── main.py                # FastAPI entrypoint & CORS/correlation middleware
-│   ├── scripts/build_submission.py# Reproducible source-archive packager with SHA-256 manifest
-│   ├── tests/                     # Backend unit, migration, API, permission & PostgreSQL integration suites
-│   ├── docker-compose.yml         # Optional PostgreSQL 16 Alpine service
-│   ├── requirements-lock.txt      # Pinned dependency lockfile
-│   ├── run-postgres.cmd           # Windows launcher (PostgreSQL + Alembic + Uvicorn)
-│   └── run-local.cmd              # Windows launcher (Docker-free SQLite demo mode)
+│   │   ├── api/v1/endpoints/          # health, auth, users, patients, lab_results, intelligence, agents, review, monitoring
+│   │   ├── core/                      # config, database, logging, correlation IDs, Argon2/JWT security
+│   │   ├── models/                    # SQLAlchemy ORM models (Phase 1–4 + agent_orchestration)
+│   │   ├── schemas/                   # Pydantic v2 contracts & shared pagination/status schemas
+│   │   ├── services/                  # ingestion, lab_validation, trustguard, intelligence, ml_training, model_deployment, explainability, agents, audit
+│   │   ├── cli.py                     # `predictmed create-admin` bootstrap CLI
+│   │   └── main.py                    # FastAPI app, CORS & correlation middleware
+│   ├── scripts/build_submission.py    # Clean source ZIP builder with SHA-256 manifest
+│   ├── tests/                         # 16 pytest suites (unit, migrations, RBAC, governance, PG integration)
+│   ├── docker-compose.yml             # Optional PostgreSQL 16 Alpine container
+│   ├── requirements-lock.txt          # Fully pinned Python dependencies
+│   ├── run-postgres.cmd               # Windows launcher (PostgreSQL check + Alembic + Uvicorn)
+│   └── run-local.cmd                  # Windows launcher (SQLite local demo mode)
 ├── frontend/
 │   ├── src/
-│   │   ├── app/                   # Router & role-protected workspace shell (`App.jsx`)
-│   │   ├── components/            # Layout sidebar/topbar, forms, loading/error states, route guards
-│   │   ├── pages/                 # Dashboard, Patients, Lab/CSV, TrustGuard, ML, Agents, Care Workflow, Monitoring, Users
-│   │   ├── services/              # Axios API client & domain service modules
-│   │   └── *.test.jsx             # Vitest component & permission suites
+│   │   ├── app/App.jsx                # Role-protected router & lazy-loaded intelligence/agent workspaces
+│   │   ├── components/                # Layout shell (Sidebar, Topbar), forms, Route guards, States
+│   │   ├── pages/                     # Dashboard, Patients, Lab/CSV, TrustGuard, ML, Agents, Care Workflow, Monitoring, Users
+│   │   ├── services/                  # Axios client & modular API services
+│   │   └── *.test.jsx                 # 4 Vitest suites (agents, governance, intelligence, permissions)
 │   └── package.json
 ├── demo-data/
-│   ├── laboratory-ingestion/      # Valid & intentionally erroneous synthetic lab CSVs + patient inputs
-│   └── ml-software-qa/            # Deterministic synthetic ML QA cohorts (40-row smoke & 1000-row sample)
-├── docs/                          # Role workflow guide, phase implementation reports & readiness audits
+│   ├── laboratory-ingestion/          # Valid & intentionally faulty lab CSVs + patient registration inputs
+│   └── ml-software-qa/                # Deterministic synthetic ML cohorts (40-row smoke & 1,000-row QA)
+├── docs/                              # 14 architecture, role-workflow, audit & verification reports
 └── README.md
 ```
 
-<details>
-<summary><strong>Explore Backend API Domains & Frontend Workspaces</strong></summary>
-
-### Backend API Prefixes (`/api/v1`)
-- `health` — Service & database connectivity probes (`/health`, `/health/db`)
-- `auth` & `users` — Registration, login, session logout, profile updates, Admin account & role management
-- `patients` — Patient CRUD, search, history, sourced diagnoses, and assignment management
-- `lab_results` — Single lab entry, patient lab timeline, CSV batch ingestion & row-error inspection
-- `intelligence` — TrustGuard runs/issues/quarantine/corrections, patient timelines/features, ML datasets, training, evaluations, model approval/activation, predictions & SHAP explanations
-- `agents` — Specialist agent catalog, single execution, execution history/evidence, retries & ordered orchestrations
-- `review` — Review case queue, assignments, status decisions, notes, evidence, care gaps & follow-up interventions
-- `monitoring` — Data quality summaries, model monitoring, KS drift checks/events & Admin audit logs
-
-### Frontend Routes (`frontend/src/app/App.jsx`)
-- `/login`, `/register`, `/dashboard`, `/profile`
-- `/patients`, `/patients/new`, `/patients/:id`
-- `/laboratory`, `/laboratory/upload`, `/laboratory/batches`, `/laboratory/batches/:id`
-- `/trustguard`, `/trustguard/runs`, `/trustguard/issues`, `/trustguard/quarantine`, `/trustguard/reports`
-- `/ml/datasets`, `/ml/training`, `/ml/models`, `/ml/evaluations`, `/ml/approval`
-- `/agents`, `/agents/run`, `/agent-executions/:id`, `/orchestrations`, `/orchestrations/history`, `/orchestrations/:id`
-- `/care-workflow`
-- `/monitoring/data`, `/monitoring/models`, `/monitoring/audit`
-- `/users`
-
-</details>
-
 ---
 
-## Quick Start (Local Development)
+## ⚡ Quick Start (Local Development)
 
 ### Prerequisites
 - **Python 3.11**
-- **Node.js** matching [`frontend/package.json`](frontend/package.json) (`^22.22.2 || ^24.15.0 || >=26`, tested on Node 24.16)
-- **PostgreSQL 16+** (local service or Docker Desktop via `docker compose up -d postgres` in `backend/`)
+- **Node.js** matching [`frontend/package.json`](frontend/package.json) (`^22.22.2 || ^24.15.0 || >=26`, tested with Node `24.16`)
+- **PostgreSQL 16+** (installed locally or started via `docker compose up -d postgres` inside `backend/`)
 
-### 1. Start the Backend (`backend/`)
-1. Create `backend/.env` from [`backend/.env.example`](backend/.env.example):
-   - Set `DATABASE_URL` to your PostgreSQL instance.
-   - Set `JWT_SECRET_KEY` to a random secret of **at least 32 characters** (example placeholders are rejected).
-   - Never commit `.env`.
-2. Install dependencies, apply migrations, and launch Uvicorn (Windows PowerShell):
+### 1️⃣ Configure & Launch Backend (`backend/`)
+
+1. Copy [`backend/.env.example`](backend/.env.example) to `backend/.env` and update:
+   - `DATABASE_URL` (e.g. `postgresql+psycopg://predictmed_dev:YOUR_PASSWORD@localhost:5432/predictmed_dev`)
+   - `JWT_SECRET_KEY` (generate a 32+ char secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`)
+2. Create the virtual environment, install pinned packages, run migrations, and launch the API (Windows PowerShell):
 
 ```powershell
 cd backend
@@ -217,12 +236,13 @@ py -3.11 -m venv .venv
 ```
 
 - **Backend API:** `http://127.0.0.1:8000/api/v1`
-- **Interactive Docs:** `http://127.0.0.1:8000/docs` (Swagger) · `http://127.0.0.1:8000/redoc` (ReDoc)
-- **Docker-free SQLite mode:** Run `.\run-local.cmd` in `backend/` to use a local `predictmed.db` SQLite file instead of PostgreSQL.
+- **Swagger / ReDoc:** `http://127.0.0.1:8000/docs` · `http://127.0.0.1:8000/redoc`
+- **Docker-Free SQLite Mode:** Run `.\run-local.cmd` in `backend/` to spin up against a local `predictmed.db` SQLite database instead of PostgreSQL.
 
-### 2. Start the Frontend (`frontend/`)
+### 2️⃣ Configure & Launch Frontend (`frontend/`)
+
 1. Copy [`frontend/.env.example`](frontend/.env.example) to `frontend/.env` (`VITE_API_BASE_URL=http://127.0.0.1:8000/api/v1`).
-2. Install packages and start Vite:
+2. Install dependencies and start Vite:
 
 ```powershell
 cd frontend
@@ -230,28 +250,28 @@ npm ci
 npm run dev -- --host 127.0.0.1 --port 5174 --strictPort
 ```
 
-Open **`http://127.0.0.1:5174`**. The default `CORS_ORIGINS` in [`backend/.env.example`](backend/.env.example) allows both `localhost` and `127.0.0.1` on ports `5173` and `5174`.
+Open **`http://127.0.0.1:5174`**. The default `CORS_ORIGINS` in [`backend/.env.example`](backend/.env.example) permits both `localhost` and `127.0.0.1` on ports `5173` and `5174`.
 
 ---
 
-## Verification & Testing
+## 🧪 Verification & Test Suites
 
-### Backend Test Suite
-Runs against isolated in-memory or temporary SQLite databases (never point test commands at your development database):
+### Backend Tests (`pytest`)
+Run against isolated in-memory/temporary SQLite databases (never point test runs at your development database):
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-To also execute PostgreSQL integration tests, set `PREDICTMED_PG_TEST_URL` to a dedicated database whose name ends in `_test` (isolated via temporary schema):
+To also run PostgreSQL integration tests (`test_postgres_integration.py`), set `PREDICTMED_PG_TEST_URL` to a dedicated database whose name ends in `_test` (isolated via temporary schema):
 
 ```powershell
 $env:PREDICTMED_PG_TEST_URL = "postgresql+psycopg://test_user:replace_me@localhost:5432/predictmed_test"
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-### Frontend Tests, Lint & Production Build
+### Frontend Tests, Lint & Build
 ```powershell
 cd frontend
 npm test
@@ -259,13 +279,8 @@ npm run lint
 npm run build
 ```
 
----
-
-## Synthetic Demo Data & Packaging
-
-- **Lab Ingestion Fixtures:** [`demo-data/laboratory-ingestion/README.md`](demo-data/laboratory-ingestion/README.md) — includes valid observations, intentionally invalid rows for TrustGuard quarantine testing, and patient registration inputs.
-- **ML Software QA Fixtures:** [`demo-data/ml-software-qa/README.md`](demo-data/ml-software-qa/README.md) — includes 40-row (`software-only-ml-smoke.csv`) and 1,000-row (`software-only-ml-1000.csv`) deterministic synthetic cohorts with exact import field instructions.
-- **Source Package Builder:** Run from the repository root to produce a clean ZIP archive (excluding `.env`, databases, trained models, temporary QA artifacts, and `.venv`/`node_modules`) with a SHA-256 manifest:
+### Reproducible Source Package
+Generate a clean source archive with a SHA-256 manifest from the project root (automatically excludes `.env`, `.venv/`, `node_modules/`, databases, trained models, and temporary QA folders):
 
 ```powershell
 backend\.venv\Scripts\python.exe backend\scripts\build_submission.py
@@ -273,14 +288,65 @@ backend\.venv\Scripts\python.exe backend\scripts\build_submission.py
 
 ---
 
-## Documentation Index
+## 📚 Technical Reference
 
-| Document | Purpose |
-| --- | --- |
-| [`backend/README.md`](backend/README.md) | Backend configuration, API route tables, CSV format, and migration notes |
-| [`docs/role-workflow-guide.md`](docs/role-workflow-guide.md) | End-to-end 4-role workflow, model compatibility (`v1.1`), and access boundaries |
-| [`docs/complete-project-readiness-audit.md`](docs/complete-project-readiness-audit.md) | Full 4-phase project audit, test/build results, and known limitations |
-| [`docs/governance-implementation-report.md`](docs/governance-implementation-report.md) | Phase 4 human review, care-gap coordination, audit, and monitoring report |
-| [`docs/agentic-implementation-report.md`](docs/agentic-implementation-report.md) | Phase 3 deterministic specialist agents and orchestration architecture |
-| [`demo-data/laboratory-ingestion/README.md`](demo-data/laboratory-ingestion/README.md) | Synthetic laboratory CSV ingestion test guide |
-| [`demo-data/ml-software-qa/README.md`](demo-data/ml-software-qa/README.md) | Synthetic ML dataset import & model QA guide |
+<details>
+<summary><strong>1. Environment Variables (Backend & Frontend)</strong></summary>
+
+| Variable | Location | Purpose / Default |
+| :--- | :--- | :--- |
+| `DATABASE_URL` | `backend/.env` | PostgreSQL (`postgresql+psycopg://...`) or SQLite URL |
+| `JWT_SECRET_KEY` | `backend/.env` | Signing secret (>= 32 chars; example placeholders rejected) |
+| `JWT_ACCESS_TOKEN_MINUTES` | `backend/.env` | Token TTL (`30`, bounds `5–1440`) |
+| `CORS_ORIGINS` | `backend/.env` | Comma-separated origins (includes `5173` & `5174` on `localhost`/`127.0.0.1`) |
+| `MAX_CSV_UPLOAD_BYTES` | `backend/.env` | Lab CSV upload size cap (`5242880` = 5 MiB) |
+| `DATA_DIRECTORY` | `backend/.env` | Local storage root for datasets & joblib models (`./data`) |
+| `DATA_FRESHNESS_DAYS` | `backend/.env` | Optional integer age threshold for TrustGuard staleness checks |
+| `TRUSTGUARD_REQUIRED_LAB_TESTS` | `backend/.env` | Optional comma-separated required analyte names |
+| `PREDICTMED_PG_TEST_URL` | Shell env | Optional dedicated `*_test` PostgreSQL URL for `pytest` integration tests |
+| `VITE_API_BASE_URL` | `frontend/.env` | Backend API base URL (`http://127.0.0.1:8000/api/v1`) |
+
+</details>
+
+<details>
+<summary><strong>2. Supported CKD Analytes, Allowed Units & 44 Derived Features (v1.1)</strong></summary>
+
+**12 Validated Laboratory Analytes** (`backend/app/services/lab_validation.py`):
+`eGFR` (`ml/min/1.73m2`), `serum_creatinine` (`mg/dl`, `umol/l`), `BUN` (`mg/dl`, `mmol/l`), `UACR` (`mg/g`, `mg/mmol`), `potassium` (`mmol/l`, `meq/l`), `sodium` (`mmol/l`, `meq/l`), `bicarbonate` (`mmol/l`, `meq/l`), `serum_albumin` (`g/dl`, `g/l`), `hemoglobin` (`g/dl`, `g/l`), `phosphorus` (`mg/dl`, `mmol/l`), `calcium` (`mg/dl`, `mmol/l`), `cystatin_c` (`mg/l`).
+
+**44 Longitudinal Features (`FEATURE_VERSION = "1.1"`)** (`backend/app/services/intelligence.py`):
+Generated for **`eGFR`**, **`serum_creatinine`**, **`BUN`**, and **`UACR`** (11 metrics each, excluding unresolved quarantined rows):
+`measurement_count` · `latest` · `previous` · `recent_change` · `baseline_deviation` · `slope_per_year` · `variability` · `mean_interval_days` · `max_gap_days` · `observation_frequency_per_year` · `days_since_latest`.
+
+</details>
+
+<details>
+<summary><strong>3. Database Migrations (0001–0012), API Modules & Frontend Routes</strong></summary>
+
+- **Alembic Migrations:** `0001_initial_schema` · `0002_auth_and_patient_foundation` · `0003_backfill_lab_provenance` · `0004_trustguard_intelligence_ml` · `0005_quarantine_correction_provenance` · `0006_unique_dataset_versions` · `0007_agentic_orchestration` · `0008_governance_and_care_coordination` · `0009_patient_assignments` · `0010_approved_model_deployment` · `0011_validation_scope_capacity` · `0012_review_coordination_assignment`
+- **Backend `/api/v1` Routers:** `health` · `auth` · `users` · `patients` · `lab_results` · `intelligence` · `agents` · `review` · `monitoring`
+- **Frontend Routes:** `/login`, `/register`, `/dashboard`, `/patients`, `/patients/new`, `/patients/:id`, `/laboratory`, `/laboratory/upload`, `/laboratory/batches`, `/laboratory/batches/:id`, `/trustguard/*`, `/ml/*` (`datasets`, `training`, `models`, `evaluations`, `approval`), `/agents`, `/agents/run`, `/agent-executions/:id`, `/orchestrations/*`, `/care-workflow`, `/monitoring/*` (`data`, `models`, `audit`), `/users`, `/profile`
+
+</details>
+
+<details>
+<summary><strong>4. Test Suite Inventory (16 Backend + 4 Frontend Suites)</strong></summary>
+
+- **Backend (`backend/tests/`):** `test_health.py` · `test_config.py` · `test_models.py` · `test_migrations.py` · `test_auth.py` · `test_patients_api.py` · `test_labs_api.py` · `test_intelligence_workflows.py` · `test_agents_api.py` · `test_agent_acceptance.py` · `test_governance_api.py` · `test_governance_completion.py` · `test_governance_regressions.py` · `test_workflow_permissions.py` · `test_postgres_integration.py` · `test_submission_readiness.py`
+- **Frontend (`frontend/src/`):** `intelligence.test.jsx` · `agents.test.jsx` · `governance.test.jsx` · `workflow-permissions.test.jsx`
+
+</details>
+
+---
+
+## 📖 Documentation Index
+
+| Document | Description |
+| :--- | :--- |
+| [`backend/README.md`](backend/README.md) | Full backend API route tables, CSV format specs, and migration details |
+| [`docs/role-workflow-guide.md`](docs/role-workflow-guide.md) | Revised 4-role operational workflow, `v1.1` feature compatibility & restrictions |
+| [`docs/complete-project-readiness-audit.md`](docs/complete-project-readiness-audit.md) | Comprehensive 4-phase readiness audit, test/build verification & known limitations |
+| [`docs/governance-implementation-report.md`](docs/governance-implementation-report.md) | Phase 4 human review, care coordination, audit & monitoring report |
+| [`docs/agentic-implementation-report.md`](docs/agentic-implementation-report.md) | Phase 3 deterministic specialist agents & orchestration report |
+| [`demo-data/laboratory-ingestion/README.md`](demo-data/laboratory-ingestion/README.md) | Synthetic lab ingestion & TrustGuard quarantine test CSV guide |
+| [`demo-data/ml-software-qa/README.md`](demo-data/ml-software-qa/README.md) | Synthetic ML cohort import & QA verification guide (`40` & `1,000` row samples) |
