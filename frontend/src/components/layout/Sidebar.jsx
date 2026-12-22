@@ -8,6 +8,7 @@ const NAV_GROUPS = [
   { title: 'OVERVIEW', links: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, roles: null }] },
   { title: 'PATIENT CARE', links: [
     { to: '/patients', label: 'Patient records', icon: Users, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
+    { to: '/care-workflow', label: 'Review and follow-up', icon: Activity, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
     { to: '/laboratory', label: 'Lab history', icon: FlaskConical, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
   ] },
   { title: 'LAB OPERATIONS', links: [
@@ -24,11 +25,23 @@ const NAV_GROUPS = [
   { title: 'CKD INTELLIGENCE', links: [
     { to: '/patients', label: 'Patient timelines', icon: Activity, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
   ] },
+  { title: 'AGENTIC INTELLIGENCE', links: [
+    { to: '/agents', label: 'Agent dashboard', icon: Activity, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
+    { to: '/agents/run', label: 'Run an agent', icon: ShieldCheck, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
+    { to: '/orchestrations', label: 'Orchestration', icon: Activity, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
+    { to: '/orchestrations/history', label: 'Orchestration history', icon: BarChart3, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'] },
+  ] },
   { title: 'ML INTELLIGENCE', links: [
+    { to: '/ml/approval', label: 'Model approval', icon: ShieldCheck, roles: ['ADMIN', 'CLINICAL_REVIEWER', 'DATA_ANALYST'] },
     { to: '/ml/datasets', label: 'Datasets', icon: Database, roles: ['ADMIN', 'DATA_ANALYST'] },
     { to: '/ml/training', label: 'Model training', icon: BarChart3, roles: ['ADMIN', 'DATA_ANALYST'] },
     { to: '/ml/models', label: 'Model registry', icon: ShieldCheck, roles: ['ADMIN', 'DATA_ANALYST'] },
     { to: '/ml/evaluations', label: 'Evaluations', icon: Activity, roles: ['ADMIN', 'DATA_ANALYST'] },
+  ] },
+  { title: 'MONITORING', links: [
+    { to: '/monitoring/data', label: 'Data monitoring', icon: Activity, roles: ['ADMIN', 'DATA_ANALYST', 'CLINICAL_REVIEWER'] },
+    { to: '/monitoring/models', label: 'Model monitoring', icon: BarChart3, roles: ['ADMIN', 'DATA_ANALYST'] },
+    { to: '/monitoring/audit', label: 'Audit history', icon: ShieldCheck, roles: ['ADMIN'] },
   ] },
   { title: 'ADMINISTRATION', links: [{ to: '/users', label: 'Team accounts', icon: ShieldCheck, roles: ['ADMIN'] }] },
   { title: 'ACCOUNT', links: [{ to: '/profile', label: 'My profile', icon: UserRound, roles: null }] },

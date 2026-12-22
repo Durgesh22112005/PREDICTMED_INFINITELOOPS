@@ -1,5 +1,64 @@
 # PredictMed backend
 
+## Clinical review and monitoring delivery
+
+The completeness fixes and latest verification are recorded in [governance-fixes-verification.md](../docs/governance-fixes-verification.md): 87 backend and 40 frontend tests passed. The repeat manual browser check is complete; all four roles and the full review/follow-up workflow passed. See [the final UI verification report](../docs/governance-final-ui-verification.md). Care-gap source details are available through `GET /api/v1/care-gaps/{id}/evidence` with patient, gap and source-case access checks.
+
+The integrated governance implementation and verification report is in [docs/governance-implementation-report.md](../docs/governance-implementation-report.md). The UI provides review/care-gap queues, evidence and history, plus `/monitoring/data`, `/monitoring/models` and Admin-only `/monitoring/audit`. Admin and Clinical Reviewer can record governance decisions, as confirmed for this implementation. Care Manager review access requires both active patient access and case creator/owner scope.
+
+Migration `0012_review_coordination` adds explicit Care Manager case ownership without changing existing records. It is applied to the configured PostgreSQL database; existing row counts were preserved. Verification passed 71 backend tests (including five PostgreSQL checks), 35 frontend tests, lint and production build. See the report for manual UI checks and operational limitations.
+
+
+## Agentic Intelligence implementation
+
+The existing six deterministic specialist agents now have a React interface under **Agentic Intelligence**. The implementation audit is in `../docs/agentic-implementation-audit.md`, and the completion details are in `../docs/agentic-implementation-report.md`.
+
+The six agents are Data Quality, Trend Shift, Feature Selection, Model Evaluation, Explanation and Review Prioritization. They reuse TrustGuard, source observations, feature version 1.1, the explicitly approved model, stored evaluations and SHAP availability checks. They do not call an LLM. Unresolved quarantine is excluded from trends and engineered features. Missing history, mixed units and configured freshness are reported without inventing clinical thresholds.
+
+Users with ADMIN, CLINICAL_REVIEWER or CARE_MANAGER roles can access assigned patient workflows, with Admin retaining its existing global patient access. DATA_ANALYST cannot access agent patient workflows. Only CLINICAL_REVIEWER can request a new prediction, including during orchestration. Every agent result and orchestration response carries `human_review_required: true`; the existing review decision endpoints remain separate.
+
+The existing routes are extended without duplication.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/v1/agents` | Register/retrieve the six definitions |
+| GET | `/api/v1/agents/{agent_code}` | Retrieve one definition |
+| POST | `/api/v1/agents/{agent_code}/execute` | Persist an individual execution |
+| GET | `/api/v1/agents/{agent_code}/history` | Retrieve patient-scoped history with `offset` and `limit` |
+| GET | `/api/v1/agent-executions/{execution_id}` | Retrieve status, inputs, result, errors and attempt metadata |
+| GET | `/api/v1/agent-executions/{execution_id}/evidence` | Retrieve supporting record references |
+| POST | `/api/v1/agent-executions/{execution_id}/retry` | Retry a failed retryable execution once per caller and previous attempt |
+| POST | `/api/v1/orchestrations` | Execute the ordered workflow |
+| GET | `/api/v1/orchestrations` | Retrieve patient-scoped run history with `offset` and `limit` |
+| GET | `/api/v1/orchestrations/{run_id}` | Retrieve ordered steps, status and review suggestion |
+| GET | `/api/v1/orchestrations/{run_id}/evidence` | Retrieve evidence from the run's agents |
+
+Execution requests accept `patient_id` and optional `idempotency_key`. Individual execution also accepts optional `validation_run_id` and `prediction_id`. Keys are scoped to caller, role, patient and operation. Reusing a key for the same request returns the saved record; changing explicit evidence references under that key returns 409. Use a fresh key to request a fresh analysis after source data changes. Requests without a key create a new run. Historical keys and records are retained.
+
+Orchestration prepares TrustGuard and features, then executes the six specialists in order. A new prediction is attempted only for a Clinical Reviewer with the approved compatible model, usable features and an eligible stored evaluation. Missing ML prerequisites produce skipped/unavailable results while the workflow continues. Actual preparation or agent errors retain independent outputs and produce `PARTIAL`; unrecoverable orchestration errors produce `FAILED`. `COMPLETED` means the workflow finished, and individual steps can still be unavailable. Existing statuses such as `INSUFFICIENT_DATA`, `COMPLETED_WITH_LIMITATIONS` and `GATE_FAILED` remain explicit. Retryable failures use `FAILED` plus `retryable: true`.
+
+The frontend provides an agent dashboard, patient/agent execution form, execution details, evidence and retry controls, orchestration start/detail views and paginated history. Execution links lead to their actual records. A run can be linked to a new human review case, without approving that case automatically.
+
+Migration `0007_agentic_orchestration` already supplies the required persistence. These agent changes require no new migration and reuse existing JSON metadata and attempt fields. Existing migrations through `0011_validation_scope` still apply normally.
+
+Execution is synchronous in the API process. The client retains its idempotency key when a request fails and polls a returned `RUNNING` record. There is no durable queue, automatic retry scheduling or recovery of runs abandoned by a killed process. Production workload isolation and worker recovery remain future operational work. SHAP and useful clinical predictions depend on actual model artifacts and suitable governed data. Synthetic software fixtures do not establish clinical validity.
+
+Run the backend from this directory using the configured PostgreSQL environment.
+
+```powershell
+.\run-postgres.cmd
+```
+
+Run the frontend from `../frontend`.
+
+```powershell
+npm.cmd run dev -- --host 127.0.0.1 --port 5174
+```
+
+Isolated regression checks are `python -m pytest -q` in this directory, and `npm.cmd test`, `npm.cmd run lint` and `npm.cmd run build` in the frontend directory. The opt-in PostgreSQL test requires a dedicated `_test` database. Never point tests at the development database.
+
+The latest agentic correction verification passed with 67 backend tests and no skips, 27 frontend tests, lint and the production build. It included an isolated PostgreSQL instance, concurrent duplicate requests and actual trained-model/SHAP orchestration. Manual UI checks used a separate synthetic database. The five findings from the completeness review are resolved; see `../docs/agentic-fixes-verification.md` for details.
+
 FastAPI backend foundation for CKD deterioration intelligence. Phase 1 includes authentication and RBAC, patient records and history, laboratory observations, CSV ingestion with row-level results, database migrations, and audit events. Use synthetic patient data in development.
 
 ## Stack and prerequisites
@@ -172,9 +231,9 @@ Migration `0008_phase4_governance` adds review cases and traceable action-histor
 | --- | --- | --- | --- |
 | POST/GET | `/api/v1/review-cases` | ADMIN, CLINICAL_REVIEWER, CARE_MANAGER | Create a human review case and browse the authorized queue |
 | GET | `/api/v1/review-cases/{id}` | Authorized case participants | Retrieve a case |
-| POST | `/api/v1/review-cases/{id}/assign` | ADMIN, CLINICAL_REVIEWER | Assign an active reviewer |
+| POST | `/api/v1/review-cases/{id}/assign` | ADMIN, CLINICAL_REVIEWER | Assign an active reviewer and/or Care Manager; explicit null removes assignment |
 | PATCH | `/api/v1/review-cases/{id}/status` | Assigned reviewer or ADMIN | Record a note-backed status decision |
-| POST/GET | `/api/v1/review-cases/{id}/notes`, `/history` | Authorized case participants | Add reviewer notes and read trace history |
+| POST/GET | `/api/v1/review-cases/{id}/notes` | Authorized case participants | Add reviewer notes and read trace history |
 | GET | `/api/v1/review-cases/{id}/evidence` | Authorized case participants | Retrieve the patient timeline, TrustGuard results, features, linked prediction/explanation, and orchestration steps/executions |
 
 Valid review statuses are `PENDING`, `IN_REVIEW`, `APPROVED`, `REJECTED`, and `ESCALATED`. Clinical reviewers or administrators make status decisions, and every decision records the actor and timestamp. An `APPROVED` case is a human review decision; it does not represent an autonomous diagnosis. Agent and orchestration outputs always retain `human_review_required: true` and cannot update review status themselves. Care managers can read cases they created or were assigned, while clinical reviewers and administrators can work the full queue.
@@ -185,7 +244,7 @@ Valid review statuses are `PENDING`, `IN_REVIEW`, `APPROVED`, `REJECTED`, and `E
 | --- | --- | --- | --- |
 | POST | `/api/v1/care-gaps` | ADMIN, CLINICAL_REVIEWER, CARE_MANAGER | Create a suggestion with an evidence type and a patient-owned record reference |
 | POST | `/api/v1/care-gaps/suggest` | Same | Create reviewable suggestions for missing laboratory data and open review workflows |
-| GET/PATCH | `/api/v1/care-gaps`, `/api/v1/care-gaps/{id}` | Authorized care-gap participants | Browse, assign, schedule, and update status |
+| GET | `/api/v1/care-gaps`; GET/PATCH `/api/v1/care-gaps/{id}` | Authorized care-gap participants | Browse, assign, schedule, and update status |
 | POST | `/api/v1/care-gaps/{id}/approval` | ADMIN, CLINICAL_REVIEWER | Approve or reject a care-gap suggestion |
 | GET | `/api/v1/care-gaps/{id}/history` | Authorized care-gap participants | Retrieve care-gap history |
 | POST/GET | `/api/v1/care-gaps/{id}/interventions` | Authorized care-gap participants | Propose and retrieve follow-up actions |
@@ -210,7 +269,7 @@ Every request receives an `X-Correlation-ID` response header; callers may supply
 - Real-data training, SHAP output, prediction distribution, calibration, and drift comparison require appropriately governed source data and a stored dataset reference. Missing artifacts and unavailable values are returned as unavailable rather than fabricated.
 - Drift checks currently compare one numeric feature at a time with a two-sample KS test. They do not monitor production outcomes, establish causality, or declare model degradation.
 - Administrators must explicitly assign existing patients to each user who needs access. The migration does not grant all existing patients to all users.
-- PostgreSQL is supported through `DATABASE_URL` and `docker compose`, while the local launcher uses SQLite. Do not point test commands at the development database; the test suite provisions isolated in-memory or temporary SQLite databases.
+- The current local backend uses the PostgreSQL connection in `.env`. SQLite is used for isolated tests and disposable UI QA. PostgreSQL integration tests require a separate database ending in `_test`; no test cleanup targets the development database.
 
 ## Tests
 

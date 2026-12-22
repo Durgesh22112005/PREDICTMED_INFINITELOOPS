@@ -4,10 +4,12 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.common import UTCRead
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class ValidationRunRead(BaseModel):
+class ValidationRunRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     scope: str
@@ -24,7 +26,7 @@ class ValidationRunRead(BaseModel):
     freshness_status: str
 
 
-class ValidationIssueRead(BaseModel):
+class ValidationIssueRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     run_id: UUID
@@ -38,7 +40,7 @@ class ValidationIssueRead(BaseModel):
     created_at: datetime
 
 
-class QuarantineRead(BaseModel):
+class QuarantineRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     lab_result_id: UUID
@@ -67,8 +69,15 @@ class DatasetCreate(BaseModel):
     horizon_days: int | None = Field(default=None, ge=1, le=3650)
     label_verification_status: Literal["verified", "unverified"] = "unverified"
 
+    @field_validator('config')
+    @classmethod
+    def metadata_cannot_register_files(cls, value):
+        if {'storage_path', 'source_sha256'} & value.keys():
+            raise ValueError('Upload a CSV to register dataset files; metadata cannot set storage paths')
+        return value
 
-class DatasetRead(BaseModel):
+
+class DatasetRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     name: str
@@ -93,3 +102,8 @@ class ModelTrainRequest(BaseModel):
 class PredictionRequest(BaseModel):
     patient_id: UUID
 
+
+
+class ModelApproval(BaseModel):
+    model_version_id: UUID
+    note: str = Field(min_length=10, max_length=2000)

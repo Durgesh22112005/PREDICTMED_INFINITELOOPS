@@ -16,6 +16,7 @@ class ReviewCase(Base):
     patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), nullable=False, index=True)
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     assigned_reviewer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    assigned_care_manager_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     orchestration_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("orchestration_runs.id", ondelete="SET NULL"))
     prediction_id: Mapped[UUID | None] = mapped_column(ForeignKey("predictions.id", ondelete="SET NULL"))
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="PENDING")

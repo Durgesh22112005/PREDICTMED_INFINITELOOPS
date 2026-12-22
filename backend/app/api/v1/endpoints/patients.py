@@ -42,6 +42,8 @@ def create_patient(
     db: Session = Depends(get_db),
     actor: User = Depends(require_roles(*WRITE_ROLES)),
 ) -> PatientRead:
+    if actor.role != UserRole.CLINICAL_REVIEWER and details.ckd_stage:
+        raise HTTPException(403, "Only a clinical reviewer can record CKD stage")
     patient = Patient(
         patient_reference=details.patient_reference.strip(),
         age=details.age,
@@ -119,6 +121,8 @@ def update_patient(
     actor: User = Depends(require_roles(*WRITE_ROLES)),
 ) -> PatientRead:
     patient = ensure_patient_access(db, actor, patient_id)
+    if "ckd_stage" in changes.model_fields_set and actor.role != UserRole.CLINICAL_REVIEWER:
+        raise HTTPException(403, "Only a clinical reviewer can change CKD stage")
     for field, value in changes.model_dump(exclude_unset=True).items():
         setattr(patient, field, value.strip() if isinstance(value, str) else value)
     write_audit(db, actor=actor, action="patient.updated", entity_type="patient", entity_id=patient.id)
@@ -144,7 +148,7 @@ def add_diagnosis(
     patient_id: UUID,
     details: DiagnosisCreate,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.CLINICAL_REVIEWER)),
+    actor: User = Depends(require_roles(UserRole.CLINICAL_REVIEWER)),
 ) -> DiagnosisRead:
     patient = ensure_patient_access(db, actor, patient_id)
     diagnosed_at = details.diagnosed_at
@@ -225,3 +229,14 @@ def revoke_patient_assignment(
     write_audit(db, actor=actor, action="patient.assignment_revoked", entity_type="patient", entity_id=patient_id,
                 metadata={"assigned_user_id": str(user_id)})
     db.commit()
+
+
+@router.get("/{patient_id}/care-team")
+def care_team(patient_id: UUID, db: Session = Depends(get_db), actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.CLINICAL_REVIEWER))):
+    ensure_patient_access(db, actor, patient_id)
+    assigned_users = select(PatientAssignment.user_id).where(
+        PatientAssignment.patient_id == patient_id, PatientAssignment.is_active.is_(True))
+    users = db.scalars(select(User).where(User.is_active.is_(True),
+        (User.role == UserRole.ADMIN) | ((User.id.in_(assigned_users)) &
+        User.role.in_([UserRole.CARE_MANAGER, UserRole.CLINICAL_REVIEWER]))).order_by(User.full_name, User.id))
+    return [{"id": str(user.id), "full_name": user.full_name, "role": user.role} for user in users]

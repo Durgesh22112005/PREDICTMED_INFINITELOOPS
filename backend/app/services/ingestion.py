@@ -8,6 +8,7 @@ import pandas as pd
 from fastapi import UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import get_settings
 from app.models.data_source import DataSource
@@ -50,8 +51,9 @@ def _new_batch(db: Session, upload: UploadFile, actor: User) -> IngestionBatch:
 
 def _fail_batch(db: Session, batch: IngestionBatch, message: str) -> IngestionBatch:
     batch.status = "FAILED"
-    batch.total_records = 1
-    batch.failed_records = 1
+    batch.total_records = max(1, batch.total_records)
+    batch.accepted_records = 0
+    batch.failed_records = batch.total_records
     batch.error_report = [{"row_number": 0, "errors": [message]}]
     batch.completed_at = datetime.now(timezone.utc)
     write_audit(db, actor=db.get(User, batch.initiated_by), action="lab.csv_ingestion_failed",
@@ -67,6 +69,18 @@ def process_csv_upload(db: Session, actor: User, upload: UploadFile) -> Ingestio
     db.commit()
     db.refresh(batch)
 
+    batch_id = batch.id
+    try:
+        return _process_csv_rows(db, actor, upload, batch)
+    except (SQLAlchemyError, OSError):
+        db.rollback()
+        batch = db.get(IngestionBatch, batch_id)
+        if batch.status != "PROCESSING":
+            return batch
+        return _fail_batch(db, batch, "Import could not be stored; no observation rows from this batch were committed")
+
+
+def _process_csv_rows(db: Session, actor: User, upload: UploadFile, batch: IngestionBatch) -> IngestionBatch:
     max_bytes = get_settings().max_csv_upload_bytes
     content = upload.file.read(max_bytes + 1)
     if len(content) > max_bytes:
@@ -112,6 +126,10 @@ def process_csv_upload(db: Session, actor: User, upload: UploadFile) -> Ingestio
     for index, row in frame.iterrows():
         values = {key: str(row.get(key, "")) for key in REQUIRED_COLUMNS}
         errors: list[str] = []
+        limits = {"test_name": 100, "test_value": 100, "unit": 40, "observed_at": 100, "source": 200}
+        for key, limit in limits.items():
+            if len(values[key]) > limit:
+                errors.append(f"{key} exceeds {limit} characters")
         patient_reference = values["patient_reference"].strip()
         patient_id = patients.get(patient_reference)
         if patient_id is None:

@@ -3,9 +3,13 @@
 from pathlib import Path
 
 import pandas as pd
+import numpy as np
+from hashlib import sha256
+from app.services.dataset_validation import DatasetValidationError, managed_dataset_path, validate_mapping
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.services.intelligence import FEATURE_VERSION
 from app.models.intelligence import DatasetVersion, ModelEvaluation, ModelVersion
 
 
@@ -37,25 +41,29 @@ def train_verified_dataset(db: Session, dataset: DatasetVersion, algorithm: str)
         from sklearn.preprocessing import StandardScaler
     except ImportError as exc:
         raise TrainingUnavailable("Install the declared scikit-learn and joblib dependencies", "MODEL_NOT_TRAINED") from exc
-    path = Path(config.get("storage_path", ""))
-    if not path.is_file():
-        raise TrainingUnavailable("Uploaded dataset file is missing")
-    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
-    mapping: dict[str, str] = config.get("feature_mapping", {})
+    mapping = config.get("feature_mapping", {})
     target = config.get("target_label")
+    try:
+        validate_mapping(mapping, target, groups, time_column)
+        path = managed_dataset_path(config)
+        frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    except (DatasetValidationError, OSError, ValueError) as exc:
+        raise TrainingUnavailable(str(exc) if isinstance(exc, DatasetValidationError) else "Stored CSV could not be read") from exc
     needed = set(mapping.values()) | {target, groups or time_column}
     if not mapping or not target or not needed.issubset(frame.columns):
         raise TrainingUnavailable("Configured feature, label, or split column mapping is incomplete")
     numeric = frame[list(mapping.values())].apply(pd.to_numeric, errors="coerce")
     labels = frame[target].astype(str).str.strip()
-    valid = labels.ne("") & numeric.notna().all(axis=1)
+    valid = labels.ne("") & np.isfinite(numeric).all(axis=1)
     if not valid.all():
-        raise TrainingUnavailable("Dataset contains missing labels or non-numeric/missing features; review the quality report")
+        raise TrainingUnavailable("Dataset contains missing labels or non-finite/non-numeric/missing features; review the quality report")
     y = labels
     if y.nunique() < 2 or y.value_counts().min() < 3:
         raise TrainingUnavailable("At least two label classes with enough independent examples are required")
     if groups:
         group_values = frame[groups].astype(str)
+        if group_values.str.strip().eq("").any():
+            raise TrainingUnavailable("Patient group values cannot be blank")
         if group_values.nunique() < 5:
             raise TrainingUnavailable("At least five independent patient groups are required for train/test/validation splits")
         first = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=41)
@@ -76,9 +84,14 @@ def train_verified_dataset(db: Session, dataset: DatasetVersion, algorithm: str)
         split_metadata = {"type": split_type, "time_column": time_column, "cutoffs": [str(parsed.loc[val_idx[0]]) if len(val_idx) else None, str(parsed.loc[test_idx[0]]) if len(test_idx) else None]}
     if min(len(train_idx), len(val_idx), len(test_idx)) == 0:
         raise TrainingUnavailable("Dataset is too small for independent train, validation, and test splits")
+    if y.iloc[train_idx].nunique() != y.nunique():
+        raise TrainingUnavailable("Training partition must contain every label class; provide more independent groups")
     estimator = LogisticRegression(max_iter=1000, class_weight="balanced") if algorithm == "logistic_regression" else RandomForestClassifier(n_estimators=200, random_state=42, class_weight="balanced")
     pipeline = make_pipeline(SimpleImputer(strategy="median"), *( [StandardScaler()] if algorithm == "logistic_regression" else [] ), estimator)
-    pipeline.fit(numeric.iloc[train_idx], y.iloc[train_idx])
+    try:
+        pipeline.fit(numeric.iloc[train_idx], y.iloc[train_idx])
+    except (ValueError, FloatingPointError) as exc:
+        raise TrainingUnavailable("Estimator could not fit the validated data; review feature ranges and class support") from exc
     # Validation partition is preserved separately; test metrics are reported once on held-out test rows.
     x_test, y_test = numeric.iloc[test_idx], y.iloc[test_idx]
     predicted = pipeline.predict(x_test)
@@ -105,7 +118,7 @@ def train_verified_dataset(db: Session, dataset: DatasetVersion, algorithm: str)
     output_dir = Path(get_settings().data_directory).expanduser().resolve() / "models"
     output_dir.mkdir(parents=True, exist_ok=True)
     version = ModelVersion(dataset_version_id=dataset.id, algorithm=algorithm, version="1", status="trained",
-                           metadata_json={"feature_mapping": mapping, "target_label": target, "feature_version": "1.0", "split": split_metadata, "training_row_indices": [int(x) for x in train_idx], "evaluation_gates": config.get("evaluation_gates", {})})
+                           metadata_json={"feature_mapping": mapping, "target_label": target, "feature_version": FEATURE_VERSION, "split": split_metadata, "source_sha256": sha256(path.read_bytes()).hexdigest(), "training_row_indices": [int(x) for x in train_idx], "evaluation_gates": config.get("evaluation_gates", {})})
     db.add(version)
     db.flush()
     artifact = output_dir / f"{version.id}.joblib"

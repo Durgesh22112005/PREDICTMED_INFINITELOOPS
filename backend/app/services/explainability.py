@@ -3,6 +3,8 @@
 from pathlib import Path
 
 import pandas as pd
+from hashlib import sha256
+from app.services.dataset_validation import DatasetValidationError, managed_dataset_path, managed_model_path
 from sqlalchemy.orm import Session
 
 from app.models.intelligence import DatasetVersion, ModelVersion, Prediction, PredictionEvidence
@@ -26,12 +28,16 @@ def _inputs(db: Session, model: ModelVersion):
     if not mapping or not indices:
         raise ExplanationUnavailable("Model has no stored training background for SHAP")
     try:
-        frame = pd.read_csv(dataset.config["storage_path"], dtype=str, keep_default_na=False)
+        source = managed_dataset_path(dataset.config)
+        artifact = managed_model_path(model.artifact_path)
+        if model.metadata_json.get("source_sha256") and sha256(source.read_bytes()).hexdigest() != model.metadata_json["source_sha256"]:
+            raise ExplanationUnavailable("Dataset changed since training; reimport and retrain before explaining")
+        frame = pd.read_csv(source, dtype=str, keep_default_na=False)
         features = frame[list(mapping.values())].apply(pd.to_numeric, errors="coerce")
         background = features.iloc[indices].dropna().head(100)
         if background.empty:
             raise ExplanationUnavailable("No valid training background rows are available")
-        pipeline = joblib.load(model.artifact_path)
+        pipeline = joblib.load(artifact)
         columns = list(mapping.values())
         explainer = shap.Explainer(lambda values: pipeline.predict_proba(pd.DataFrame(values, columns=columns)), background.to_numpy(), feature_names=columns)
         return shap, explainer, features, background, columns, mapping, pipeline

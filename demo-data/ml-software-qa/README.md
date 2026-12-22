@@ -1,4 +1,6 @@
-# Phase 2 software-only ML smoke dataset
+# Dataset import and model training sample
+
+`software-only-ml-1000.csv` is the extended sample with 1,000 rows and 1,000 distinct synthetic groups. It uses the same columns, label rule and feature mapping as the original sample. Values are generated deterministically with seed `20261215`. Use dataset name `software-only-ml-1000` and version `1.0` when importing. The remaining import fields below apply unchanged. More synthetic rows support larger software checks, without establishing clinical model performance.
 
 `software-only-ml-smoke.csv` contains 40 deterministic rows for exercising dataset import, quality checks, leakage-aware splitting, model training, registry/evaluation display, and software prediction code.
 
@@ -17,4 +19,4 @@ This is **not patient data, not a CKD dataset, and not clinical evidence**. The 
 - Subgroup column: `subgroup`
 - Feature mapping JSON: `{"egfr_latest":"feature_latest","egfr_slope_per_year":"feature_change"}`
 
-Use this file **only in a disposable, isolated QA database**. The current prediction endpoint selects the newest trained model globally; importing this file into the shared PredictMed database could make patient pages display software classes as model output. Do not use it to evaluate a patient or support a care decision.
+Importing and training this sample exercises software functionality. Model use for patient predictions now requires explicit activation by a Clinical Reviewer. Keep this sample inactive in a patient workspace. Any activation for testing belongs in an isolated software QA environment. The sample cannot support patient assessment or care decisions.

@@ -97,6 +97,10 @@ def test_synthetic_csv_demo_and_dataset_import_report(client, db_session, monkey
         csv = b"patient_id,egfr,label,date\np1,50,0,2024-01-01\np2,40,1,2024-02-01\n"
         imported = client.post("/api/v1/ml/datasets/import", data={"name": "synthetic-interface-test", "version": "1", "feature_mapping": '{"egfr":"egfr"}', "target_label": "label", "label_definition": "synthetic test label", "horizon_days": "180", "label_verification_status": "unverified", "patient_group_column": "patient_id"}, files={"file": ("test.csv", csv, "text/csv")}, headers=admin_headers)
         assert imported.status_code == 201, imported.text
+        from app.models.intelligence import ValidationRun
+        scope = f"dataset:{imported.json()['id']}"
+        assert ValidationRun.__table__.c.scope.type.length >= len(scope)
+        assert db_session.query(ValidationRun).filter_by(scope=scope).one().records_checked == 2
         assert imported.json()["quality_report"]["ready_for_training"] is True
         assert imported.json()["status"] == "not_configured"
     finally:
@@ -173,7 +177,8 @@ def test_trustguard_scoped_queries_cast_patient_ids_for_string_scopes():
 def test_synthetic_generic_model_software_path_and_shap_fallback(client, db_session, monkeypatch, tmp_path):
     # The bundled generic A/B CSV is software-only, not CKD evidence or patient data.
     fixture = Path(__file__).resolve().parents[2] / "demo-data" / "ml-software-qa" / "software-only-ml-smoke.csv"
-    csv_path = tmp_path / fixture.name
+    csv_path = tmp_path / "datasets" / fixture.name
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
     csv_path.write_bytes(fixture.read_bytes())
     dataset = DatasetVersion(name="synthetic-software-only", version="1", config={
         "storage_path": str(csv_path), "feature_mapping": {"egfr_latest": "feature_latest", "egfr_slope_per_year": "feature_change"},
@@ -182,7 +187,7 @@ def test_synthetic_generic_model_software_path_and_shap_fallback(client, db_sess
        label_verification_status="verified", status="configured")
     db_session.add(dataset)
     db_session.commit()
-    monkeypatch.setenv("DATA_DIRECTORY", str(tmp_path / "artifacts"))
+    monkeypatch.setenv("DATA_DIRECTORY", str(tmp_path))
     get_settings.cache_clear()
     try:
         trained = train_verified_dataset(db_session, dataset, "logistic_regression")
@@ -196,9 +201,17 @@ def test_synthetic_generic_model_software_path_and_shap_fallback(client, db_sess
         add_lab(db_session, patient.id, 35, "2025-01-01T00:00:00")
         add_lab(db_session, patient.id, 34, "2025-07-01T00:00:00")
         headers = auth(client, db_session, UserRole.CLINICAL_REVIEWER)
+        before_approval = client.post("/api/v1/ml/predictions", json={"patient_id": str(patient.id)}, headers=headers)
+        assert before_approval.json()["status"] == "MODEL_NOT_TRAINED"
+        approval = client.post("/api/v1/ml/model-approval", headers=headers, json={"model_version_id": str(model.id), "note": "Software QA model reviewed for isolated synthetic testing"})
+        assert approval.status_code == 200, approval.text
+        newer = ModelVersion(dataset_version_id=dataset.id, algorithm="logistic_regression", version="newer-unapproved", status="trained", artifact_path=model.artifact_path, metadata_json=dict(model.metadata_json))
+        db_session.add(newer)
+        db_session.commit()
         predicted = client.post("/api/v1/ml/predictions", json={"patient_id": str(patient.id)}, headers=headers)
         assert predicted.status_code == 201, predicted.text
         assert predicted.json()["status"] == "PREDICTION_AVAILABLE"
+        assert predicted.json()["model_version"] == str(model.id)
         assert predicted.json()["class_probabilities"]
         explanation = client.get(f"/api/v1/ml/predictions/{predicted.json()['id']}/explanation", headers=headers)
         assert explanation.status_code == 200

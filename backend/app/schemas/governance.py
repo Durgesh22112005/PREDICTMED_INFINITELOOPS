@@ -4,14 +4,39 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.common import UTCRead
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+
+
+class NoteRequest(BaseModel):
+    @field_validator('note', check_fields=False)
+    @classmethod
+    def require_nonblank_note(cls, value):
+        if not value.strip():
+            raise ValueError('A meaningful note is required')
+        return value.strip()
 
 
 ReviewStatus = Literal["PENDING", "IN_REVIEW", "APPROVED", "REJECTED", "ESCALATED"]
 CareGapStatus = Literal["OPEN", "ASSIGNED", "IN_PROGRESS", "COMPLETED", "CLOSED"]
 
 
-class ReviewCaseCreate(BaseModel):
+class MeaningfulText(BaseModel):
+    @field_validator('title', 'category', 'description', 'evidence_type', 'evidence_ref', 'recommended_actions', check_fields=False)
+    @classmethod
+    def meaningful_text(cls, value):
+        if value is None:
+            return value
+        values = value if isinstance(value, list) else [value]
+        if any(not item.strip() for item in values):
+            raise ValueError('Text must contain meaningful content')
+        return [item.strip() for item in values] if isinstance(value, list) else value.strip()
+
+
+class ReviewCaseCreate(MeaningfulText):
     patient_id: UUID
     orchestration_run_id: UUID | None = None
     prediction_id: UUID | None = None
@@ -19,25 +44,27 @@ class ReviewCaseCreate(BaseModel):
 
 
 class ReviewAssignment(BaseModel):
-    reviewer_id: UUID
+    reviewer_id: UUID | None = None
+    care_manager_id: UUID | None = None
     note: str | None = Field(default=None, max_length=2000)
 
 
-class ReviewStatusUpdate(BaseModel):
+class ReviewStatusUpdate(NoteRequest):
     status: ReviewStatus
     note: str = Field(min_length=1, max_length=4000)
 
 
-class ReviewNoteCreate(BaseModel):
+class ReviewNoteCreate(NoteRequest):
     note: str = Field(min_length=1, max_length=4000)
 
 
-class ReviewCaseRead(BaseModel):
+class ReviewCaseRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     patient_id: UUID
     created_by: UUID | None
     assigned_reviewer_id: UUID | None
+    assigned_care_manager_id: UUID | None
     orchestration_run_id: UUID | None
     prediction_id: UUID | None
     status: str
@@ -48,7 +75,7 @@ class ReviewCaseRead(BaseModel):
     completed_at: datetime | None
 
 
-class ReviewActionRead(BaseModel):
+class ReviewActionRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     review_case_id: UUID
@@ -61,7 +88,7 @@ class ReviewActionRead(BaseModel):
     created_at: datetime
 
 
-class CareGapCreate(BaseModel):
+class CareGapCreate(MeaningfulText):
     patient_id: UUID
     review_case_id: UUID | None = None
     category: str = Field(min_length=1, max_length=60)
@@ -72,15 +99,23 @@ class CareGapCreate(BaseModel):
     follow_up_at: datetime | None = None
 
 
-class CareGapUpdate(BaseModel):
+class CareGapUpdate(MeaningfulText):
     status: CareGapStatus | None = None
     assigned_to: UUID | None = None
     follow_up_at: datetime | None = None
     recommended_actions: list[str] | None = Field(default=None, min_length=1, max_length=10)
     note: str | None = Field(default=None, max_length=2000)
 
+    @field_validator('recommended_actions')
+    @classmethod
+    def reject_explicit_null_actions(cls, value):
+        # Omission means no change; explicit null would violate the read contract.
+        if value is None:
+            raise ValueError('Recommended actions cannot be null')
+        return value
 
-class CareGapRead(BaseModel):
+
+class CareGapRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     patient_id: UUID
@@ -101,7 +136,7 @@ class CareGapRead(BaseModel):
     updated_at: datetime
 
 
-class CareGapActionRead(BaseModel):
+class CareGapActionRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     care_gap_id: UUID
@@ -112,20 +147,20 @@ class CareGapActionRead(BaseModel):
     created_at: datetime
 
 
-class InterventionCreate(BaseModel):
+class InterventionCreate(MeaningfulText):
     description: str = Field(min_length=1, max_length=2000)
 
 
-class InterventionDecision(BaseModel):
+class InterventionDecision(NoteRequest):
     decision: Literal["APPROVED", "REJECTED"]
     note: str = Field(min_length=1, max_length=2000)
 
 
-class InterventionCompletion(BaseModel):
+class InterventionCompletion(NoteRequest):
     note: str = Field(min_length=1, max_length=2000)
 
 
-class InterventionRead(BaseModel):
+class InterventionRead(UTCRead):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
     care_gap_id: UUID

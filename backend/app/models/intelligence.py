@@ -12,7 +12,7 @@ from app.core.database import Base
 class ValidationRun(Base):
     __tablename__ = "validation_runs"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    scope: Mapped[str] = mapped_column(String(40), nullable=False, default="all")
+    scope: Mapped[str] = mapped_column(String(80), nullable=False, default="all")
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="completed")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -148,3 +148,12 @@ class Explanation(Base):
     status: Mapped[str] = mapped_column(String(40), nullable=False, default="EXPLANATION_UNAVAILABLE")
     method: Mapped[str | None] = mapped_column(String(80))
     values: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+
+class ModelDeployment(Base):
+    __tablename__ = "model_deployments"
+    slot: Mapped[str] = mapped_column(String(40), primary_key=True)
+    model_version_id: Mapped[UUID] = mapped_column(ForeignKey("model_versions.id"), nullable=False)
+    approved_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False)
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

@@ -15,6 +15,7 @@ export function getApiError(error, fallback = 'The request could not be complete
   if (!error?.response) return error?.code === 'ECONNABORTED' ? 'The server took too long to respond. Try again.' : 'Cannot reach PredictMed API. Check that the backend is running.';
   if (status >= 500) return 'The server could not complete the request. Please try again later.';
   const detail = error.response.data?.detail;
+  if (detail && typeof detail.message === 'string' && detail.message.length < 240) return detail.message;
   if (typeof detail === 'string' && detail.length < 240) return detail;
   if (Array.isArray(detail)) return detail.map((item) => item.msg).filter(Boolean).join('; ') || fallback;
   return fallback;

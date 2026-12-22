@@ -4,6 +4,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
+from math import isfinite
+import json
 from statistics import mean
 from uuid import UUID
 
@@ -11,6 +13,7 @@ import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import require_roles
 from app.core.config import get_settings
@@ -29,6 +32,10 @@ from app.services.lab_validation import normalize_test_name
 router = APIRouter(prefix="/monitoring", tags=["Monitoring"])
 ANALYTICS_ROLES = (UserRole.ADMIN, UserRole.DATA_ANALYST)
 DATA_ROLES = (UserRole.ADMIN, UserRole.DATA_ANALYST, UserRole.CLINICAL_REVIEWER)
+
+
+def _utc(value):
+    return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
 
 
 def _latest_feature_rows(db: Session) -> list[PatientFeature]:
@@ -75,7 +82,7 @@ def data_monitoring(db: Session = Depends(get_db), _: User = Depends(require_rol
     feature_groups: dict[str, list[float]] = {}
     feature_missing: Counter[str] = Counter()
     for row in feature_rows:
-        if row.status.casefold() == "available" and row.value is not None:
+        if row.status.casefold() == "available" and row.value is not None and isfinite(float(row.value)):
             feature_groups.setdefault(row.feature_name, []).append(float(row.value))
         else:
             feature_missing[row.feature_name] += 1
@@ -91,7 +98,7 @@ def data_monitoring(db: Session = Depends(get_db), _: User = Depends(require_rol
                                "maximum": max(values) if values else None,
                                "reference_comparison": "NOT_RUN"}
     return {
-        "status": "AVAILABLE",
+        "status": "AVAILABLE" if patient_count or lab_rows else "NO_DATA",
         "patients": {"total": patient_count, "with_laboratory_data": len(patients_with_labs),
                      "without_laboratory_data": patient_count - len(patients_with_labs)},
         "laboratory_data": {"total_observations": len(lab_rows), "observed_test_names": tests,
@@ -108,7 +115,7 @@ def data_monitoring(db: Session = Depends(get_db), _: User = Depends(require_rol
                       "maximum_latest_observation_age_days": max(ages) if ages else None,
                       "stale_patients": (sum(age > settings.data_freshness_days for age in ages)
                                          if settings.data_freshness_days is not None else None)},
-        "data_quality_trends": [{"run_id": str(row.id), "scope": row.scope, "started_at": row.started_at,
+        "data_quality_trends": [{"run_id": str(row.id), "scope": "dataset" if row.scope.startswith("dataset:") else "all" if row.scope == "all" else "patient", "started_at": _utc(row.started_at),
                                  "validation_status": row.validation_status, "records_checked": row.records_checked,
                                  "issues_found": row.issues_found, "quality_score": row.data_quality_score,
                                  "freshness_status": row.freshness_status} for row in reversed(runs)],
@@ -132,7 +139,7 @@ def model_monitoring(db: Session = Depends(get_db), _: User = Depends(require_ro
                        if key in row.metrics and isinstance(row.metrics[key], (int, float))}
         if calibration:
             calibration_evaluations.append({"evaluation_id": str(row.id), "model_version_id": str(row.model_version_id),
-                                            "metrics": calibration, "created_at": row.created_at})
+                                            "metrics": calibration, "created_at": _utc(row.created_at)})
         subgroup_evaluations.append({"evaluation_id": str(row.id), "model_version_id": str(row.model_version_id),
                                      "status": row.metrics.get("subgroup_evaluation", {}).get("status", "AVAILABLE"),
                                      "groups": row.metrics.get("subgroup_evaluation", {})})
@@ -140,10 +147,10 @@ def model_monitoring(db: Session = Depends(get_db), _: User = Depends(require_ro
         "status": "AVAILABLE" if models or predictions else "NO_MODEL_OR_PREDICTION_RECORDS",
         "model_versions": [{"id": str(row.id), "dataset_version_id": str(row.dataset_version_id) if row.dataset_version_id else None,
                             "algorithm": row.algorithm, "version": row.version, "status": row.status,
-                            "created_at": row.created_at, "metadata": row.metadata_json} for row in models],
+                            "created_at": _utc(row.created_at), "metadata": row.metadata_json} for row in models],
         "evaluation_history": [{"id": str(row.id), "model_version_id": str(row.model_version_id),
                                  "metrics": row.metrics, "split_config": row.split_config,
-                                 "created_at": row.created_at} for row in evaluations],
+                                 "created_at": _utc(row.created_at)} for row in evaluations],
         "prediction_distribution": {"total_in_recent_window": len(predictions), "by_status": dict(status_counts),
                                     "by_predicted_label": dict(label_counts),
                                     "note": "Counts describe persisted prediction records and are not an evaluation of clinical performance."},
@@ -159,7 +166,7 @@ def model_monitoring(db: Session = Depends(get_db), _: User = Depends(require_ro
         "drift_events": [{"id": str(row.id), "feature_name": row.feature_name, "method": row.method,
                           "status": row.status, "reference_count": row.reference_count,
                           "current_count": row.current_count, "statistic": row.statistic,
-                          "p_value": row.p_value, "created_at": row.created_at,
+                          "p_value": row.p_value, "created_at": _utc(row.created_at),
                           "details": row.details} for row in db.scalars(select(DriftEvent).order_by(DriftEvent.created_at.desc()).limit(100))],
         "degradation_claim": "No model degradation is asserted by these summaries.",
     }
@@ -186,9 +193,10 @@ def compare_feature_distribution(details: DriftCheckRequest, db: Session = Depen
         reference_values = pd.to_numeric(frame[source_column], errors="coerce").dropna().astype(float).tolist()
     except (OSError, ValueError, KeyError, pd.errors.ParserError) as exc:
         raise HTTPException(409, "The dataset reference column could not be read as numeric data") from exc
+    reference_values = [value for value in reference_values if isfinite(value)]
     all_features = _latest_feature_rows(db)
     matching = [row for row in all_features if row.feature_name == details.feature_name]
-    current_values = [float(row.value) for row in matching if row.status.casefold() == "available" and row.value is not None]
+    current_values = [float(row.value) for row in matching if row.status.casefold() == "available" and row.value is not None and isfinite(float(row.value))]
     if len(reference_values) < 5 or len(current_values) < 5:
         raise HTTPException(409, detail={"status": "INSUFFICIENT_DATA", "reference_count": len(reference_values),
                                          "current_count": len(current_values),
@@ -200,8 +208,10 @@ def compare_feature_distribution(details: DriftCheckRequest, db: Session = Depen
         raise HTTPException(503, "Statistical comparison support is unavailable") from exc
     result = ks_2samp(reference_values, current_values, method="auto")
     latest_feature_time = max(row.calculated_at for row in matching)
-    comparison_key = sha256((f"{dataset.id}|{details.feature_name}|{details.model_version_id}|{latest_feature_time.isoformat()}|"
-                             f"{len(reference_values)}|{len(current_values)}|{details.alpha}").encode()).hexdigest()
+    reference_digest = sha256(path.read_bytes()).hexdigest()
+    current_digest = sha256(json.dumps(sorted(current_values), allow_nan=False).encode()).hexdigest()
+    comparison_key = sha256((f"{dataset.id}|{source_column}|{reference_digest}|{current_digest}|{details.feature_name}|"
+                             f"{details.model_version_id}|{latest_feature_time.isoformat()}|{details.alpha}").encode()).hexdigest()
     existing = db.scalar(select(DriftEvent).where(DriftEvent.comparison_key == comparison_key))
     if existing:
         return _drift_json(existing)
@@ -218,10 +228,23 @@ def compare_feature_distribution(details: DriftCheckRequest, db: Session = Depen
         compared_by=actor.id,
         details={"reference": "dataset_version", "dataset_version_id": str(dataset.id),
                  "current": "latest persisted patient features", "feature_name": details.feature_name,
-                 "minimum_sample_count": 5, "interpretation": "Statistical distribution comparison only; it does not establish model degradation or clinical impact."},
+                 "minimum_sample_count": 5, "reference_column": source_column,
+                 "reference_sha256": reference_digest,
+                 "current_latest_calculated_at": _utc(latest_feature_time).isoformat(),
+                 "excluded_nonfinite_values": True,
+                 "limitations": "Manual single-feature test; small samples have limited power. Repeated testing is not multiplicity-adjusted. No continuous production monitoring is configured.",
+                 "interpretation": "Statistical distribution comparison only; it does not establish model degradation or clinical impact."},
     )
     db.add(event)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Concurrent identical comparisons share the persisted result and one audit event.
+        db.rollback()
+        existing = db.scalar(select(DriftEvent).where(DriftEvent.comparison_key == comparison_key))
+        if existing is not None:
+            return _drift_json(existing)
+        raise
     write_audit(db, actor=actor, action="monitoring.distribution_compared", entity_type="drift_event",
                 entity_id=event.id, metadata={"feature_name": event.feature_name, "status": event.status,
                                               "reference_count": event.reference_count, "current_count": event.current_count,
@@ -235,7 +258,7 @@ def _drift_json(row: DriftEvent) -> dict:
     return {"id": str(row.id), "feature_name": row.feature_name, "method": row.method,
             "status": row.status, "reference_count": row.reference_count, "current_count": row.current_count,
             "statistic": row.statistic, "p_value": row.p_value, "alpha": row.alpha,
-            "created_at": row.created_at, "details": row.details,
+            "created_at": _utc(row.created_at), "details": row.details,
             "model_degradation": "NOT_ASSESSED"}
 
 
@@ -249,6 +272,8 @@ def list_drift_events(offset: int = Query(0, ge=0), limit: int = Query(50, ge=1,
 @router.get("/audit-logs")
 def audit_log_history(action: str | None = Query(None, max_length=100),
                       entity_type: str | None = Query(None, max_length=100),
+                      actor_id: UUID | None = None, correlation_id: str | None = Query(None, max_length=100),
+                      since: datetime | None = None, until: datetime | None = None,
                       offset: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=500),
                       db: Session = Depends(get_db), actor: User = Depends(require_roles(UserRole.ADMIN))):
     from app.models.audit_log import AuditLog
@@ -257,7 +282,15 @@ def audit_log_history(action: str | None = Query(None, max_length=100),
         stmt = stmt.where(AuditLog.action == action)
     if entity_type:
         stmt = stmt.where(AuditLog.entity_type == entity_type)
-    return [{"id": str(row.id), "actor_id": str(row.actor_id) if row.actor_id else None,
+    if actor_id:
+        stmt = stmt.where(AuditLog.actor_id == actor_id)
+    if correlation_id:
+        stmt = stmt.where(AuditLog.correlation_id == correlation_id)
+    if since:
+        stmt = stmt.where(AuditLog.created_at >= since)
+    if until:
+        stmt = stmt.where(AuditLog.created_at <= until)
+    return [{"id": str(row.id), "actor_name": db.get(User, row.actor_id).full_name if row.actor_id and db.get(User, row.actor_id) else None, "actor_id": str(row.actor_id) if row.actor_id else None,
              "action": row.action, "entity_type": row.entity_type, "entity_id": row.entity_id,
              "correlation_id": row.correlation_id, "metadata": row.metadata_json,
-             "created_at": row.created_at} for row in db.scalars(stmt)]
+             "created_at": _utc(row.created_at)} for row in db.scalars(stmt)]

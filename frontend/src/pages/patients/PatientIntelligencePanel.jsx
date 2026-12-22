@@ -3,6 +3,8 @@ import { Activity, BrainCircuit, RefreshCw } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { EmptyState, ErrorState, Spinner } from '../../components/common/States.jsx';
 import { Field } from '../../components/common/Field.jsx';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { getApiError } from '../../services/apiClient.js';
 import { intelligenceService } from '../../services/intelligenceService.js';
@@ -21,6 +23,7 @@ function ChartTooltip({ active, payload }) {
 
 export function PatientIntelligencePanel({ patientId }) {
   const notify = useToast();
+  const { user } = useAuth();
   const [timeline, setTimeline] = useState([]);
   const [features, setFeatures] = useState(null);
   const [prediction, setPrediction] = useState(null);
@@ -46,7 +49,7 @@ export function PatientIntelligencePanel({ patientId }) {
   const units = useMemo(() => [...new Set(timeline.filter((row) => row.test_name === selectedTest).map((row) => row.unit))], [timeline, selectedTest]);
   useEffect(() => { if (units.length && !units.includes(selectedUnit)) setSelectedUnit(units[0]); }, [units, selectedUnit]);
   const chartRows = useMemo(() => timeline
-    .filter((row) => row.test_name === selectedTest && row.unit === selectedUnit)
+    .filter((row) => row.eligible_for_features !== false && row.test_name === selectedTest && row.unit === selectedUnit)
     .map((row) => ({ ...row, value: Number(row.value), dateValue: Date.parse(row.observed_at) }))
     .filter((row) => Number.isFinite(row.value) && Number.isFinite(row.dateValue)), [timeline, selectedTest, selectedUnit]);
   const dateTicks = useMemo(() => {
@@ -64,7 +67,10 @@ export function PatientIntelligencePanel({ patientId }) {
   }
   async function createPrediction() {
     setPredictionBusy(true); setPrediction(null); setExplanation(null);
-    try { setPrediction(await intelligenceService.predict(patientId)); }
+    try {
+      if (user.role === 'CLINICAL_REVIEWER') setPrediction(await intelligenceService.predict(patientId));
+      else { const saved = await intelligenceService.history(patientId); setPrediction(saved[0] || null); if (!saved.length) notify('No saved predictions for this patient.'); }
+    }
     catch (error) { notify(getApiError(error), 'error'); }
     finally { setPredictionBusy(false); }
   }
@@ -81,7 +87,11 @@ export function PatientIntelligencePanel({ patientId }) {
   async function loadExplanation() {
     if (!prediction?.id) return;
     setExplanationBusy(true);
-    try { setExplanation(await intelligenceService.explanation(prediction.id)); }
+    try {
+      const loaded = await intelligenceService.explanation(prediction.id);
+      setExplanation(loaded);
+      setPrediction((current) => ({ ...current, explanation_status: loaded.status }));
+    }
     catch (error) { notify(getApiError(error), 'error'); }
     finally { setExplanationBusy(false); }
   }
@@ -101,12 +111,12 @@ export function PatientIntelligencePanel({ patientId }) {
         <Tooltip content={<ChartTooltip />} />
         <Line type="monotone" dataKey="value" stroke="#218c8e" strokeWidth={2.5} dot={{ r: 4, fill: '#218c8e' }} activeDot={{ r: 6 }} isAnimationActive={false} />
       </LineChart></ResponsiveContainer>
-      <p className="phase2-note">Showing actual {selectedTest} observations in {selectedUnit}. Units are kept separate; the line is descriptive and does not indicate a diagnosis.</p>
+      <p className="phase2-note">Showing eligible {selectedTest} observations in {selectedUnit}. Units are kept separate; the line is descriptive and does not indicate a diagnosis.</p>
     </div>}
-    {timeline.length > 0 && <div className="phase2-observation-table"><h3>Timeline records</h3><div className="phase2-table-wrap"><table className="phase2-table"><thead><tr><th>Observed at</th><th>Test</th><th>Value</th><th>Unit</th><th>Source</th></tr></thead><tbody>{timeline.map((row) => <tr key={row.id}><td>{formatDate(row.observed_at)}</td><td>{row.test_name}</td><td>{row.value}</td><td>{row.unit}</td><td>{row.source}</td></tr>)}</tbody></table></div></div>}
+    {timeline.length > 0 && <div className="phase2-observation-table"><h3>Timeline records</h3><div className="phase2-table-wrap"><table className="phase2-table"><thead><tr><th>Observed at</th><th>Test</th><th>Value</th><th>Unit</th><th>Source</th><th>Eligibility</th></tr></thead><tbody>{timeline.map((row) => <tr key={row.id}><td>{formatDate(row.observed_at)}</td><td>{row.test_name}</td><td>{row.value}</td><td>{row.unit}</td><td>{row.source}</td><td>{row.eligible_for_features === false ? 'Quarantined · excluded' : 'Eligible'}</td></tr>)}</tbody></table></div></div>}
     <div className="phase2-feature-actions"><div><h3>Backend-generated patient features</h3><p>Feature definitions, units, statuses, and source references come from the intelligence API.</p></div><button className="button primary small" onClick={() => void generateFeatures()} disabled={featureBusy}>{featureBusy ? 'Generating…' : 'Generate features'}</button></div>
     {features && <><p className="phase2-note">{features.note} · Definition version {features.definition_version}</p><div className="phase2-table-wrap"><table className="phase2-table"><thead><tr><th>Feature</th><th>Value</th><th>Status</th><th>Source observations</th></tr></thead><tbody>{Object.entries(features.features || {}).map(([name, item]) => <tr key={name}><td>{name}</td><td>{item.value == null ? '—' : String(item.value)}</td><td><ResultStatus value={item.status} /></td><td>{item.source_lab_ids?.length ?? 0}</td></tr>)}</tbody></table></div></>}
-    <div className="phase2-prediction-card"><div><div className="eyebrow">MODEL-BASED DECISION SUPPORT</div><h3>Prediction and explanation</h3><p>Predictions require an eligible trained model and sufficient sourced features. Results require qualified clinical review.</p></div><button className="button secondary small" onClick={() => void createPrediction()} disabled={predictionBusy}>{predictionBusy ? 'Checking…' : 'Request prediction'}</button></div>
+    <div className="phase2-prediction-card"><div><div className="eyebrow">MODEL-BASED DECISION SUPPORT</div><h3>Prediction and explanation</h3><p>Predictions require an eligible trained model and sufficient sourced features. Results require qualified clinical review.</p></div><button className="button secondary small" onClick={() => void createPrediction()} disabled={predictionBusy}>{predictionBusy ? 'Checking…' : user.role === 'CLINICAL_REVIEWER' ? 'Request prediction' : 'Load saved prediction'}</button></div>
     {prediction && <div className="phase2-prediction-result"><div className="phase2-record-head"><div><strong>Prediction {prediction.id}</strong><small>{prediction.prediction_timestamp ? formatDate(prediction.prediction_timestamp) : 'Backend response'}</small></div><ResultStatus value={prediction.status} /></div>
       {prediction.predicted_label != null && <p>Predicted label returned by the model: <strong>{String(prediction.predicted_label)}</strong></p>}
       {prediction.reason && <p>{prediction.reason}</p>}
@@ -116,6 +126,7 @@ export function PatientIntelligencePanel({ patientId }) {
       {prediction.id && <div className="phase2-actions"><button className="button secondary small" onClick={() => void refreshPrediction()} disabled={predictionBusy}>{predictionBusy ? 'Refreshing…' : 'Refresh saved result'}</button><button className="button secondary small" onClick={() => void loadExplanation()} disabled={explanationBusy}>{explanationBusy ? 'Loading explanation…' : 'Load explanation'}</button></div>}
       {explanation && <div><h4>Backend explanation · {explanation.method || 'method unavailable'}</h4><ResultStatus value={explanation.status} /><pre className="phase2-json">{JSON.stringify(explanation.values || explanation, null, 2)}</pre></div>}
     </div>}
+    <Link className="button secondary" to={`/care-workflow?patient=${patientId}${prediction?.id ? `&prediction=${prediction.id}` : ''}`}>Open review and follow-up</Link>
     <div className="phase2-safety-note"><BrainCircuit size={18} /><span>Trends and generated features are descriptive. They are not a diagnosis or confirmed CKD deterioration.</span></div>
   </section>;
 }

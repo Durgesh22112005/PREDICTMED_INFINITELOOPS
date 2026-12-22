@@ -7,5 +7,5 @@ export const mlService = {
   train: (request) => apiClient.post('/ml/train', request).then(({ data }) => data),
   models: () => apiClient.get('/ml/models').then(({ data }) => data),
   evaluations: () => apiClient.get('/ml/evaluations').then(({ data }) => data),
-  modelExplanation: (modelId) => apiClient.get(`/ml/models/${modelId}/explanation`).then(({ data }) => data),
+  modelExplanation: (modelId) => apiClient.get(`/ml/models/${modelId}/explanation`, { timeout: 120000 }).then(({ data }) => data),
 };

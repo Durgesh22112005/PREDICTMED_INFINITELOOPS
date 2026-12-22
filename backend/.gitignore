@@ -13,4 +13,5 @@ data/datasets/
 data/models/
 .coverage
 htmlcov/
+/tmp/
 *.log

@@ -62,7 +62,7 @@ describe('Phase 2 API clients', () => {
     expect(http.post).toHaveBeenCalledWith('/intelligence/patients/patient-2/features');
     expect(http.post).toHaveBeenCalledWith('/ml/predictions', { patient_id: 'patient-2' });
     expect(http.get).toHaveBeenCalledWith('/ml/predictions/prediction-3');
-    expect(http.get).toHaveBeenCalledWith('/ml/predictions/prediction-3/explanation');
+    expect(http.get).toHaveBeenCalledWith('/ml/predictions/prediction-3/explanation', { timeout: 120000 });
   });
 
   it('uses supported ML dataset, training, registry, and evaluation routes', async () => {

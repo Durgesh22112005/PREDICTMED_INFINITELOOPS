@@ -1,6 +1,7 @@
 import apiClient from './apiClient.js';
 
 export const trustGuardService = {
+  scopes: () => apiClient.get('/trustguard/patient-scopes').then(({ data }) => data),
   validate: (patientId) => apiClient.post('/trustguard/validate', null, { params: patientId ? { patient_id: patientId } : {} }).then(({ data }) => data),
   runs: () => apiClient.get('/trustguard/runs').then(({ data }) => data),
   reports: () => apiClient.get('/trustguard/reports').then(({ data }) => data),

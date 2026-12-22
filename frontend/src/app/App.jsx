@@ -13,11 +13,20 @@ import { BatchesPage, BatchDetailPage } from '../pages/laboratory/BatchesPage.js
 import { ProfilePage } from '../pages/ProfilePage.jsx';
 import { UsersPage } from '../pages/UsersPage.jsx';
 import { UnauthorizedPage, NotFoundPage } from '../pages/StatusPages.jsx';
+import { CareWorkflowPage } from '../pages/CareWorkflowPage.jsx';
+import { MonitoringPage } from '../pages/MonitoringPage.jsx';
+import { ModelApprovalPage } from '../pages/ModelApprovalPage.jsx';
 import { Spinner } from '../components/common/States.jsx';
 
 const PatientDetailPage = lazy(() => import('../pages/patients/PatientDetailPage.jsx').then((module) => ({ default: module.PatientDetailPage })));
 const TrustGuardPage = lazy(() => import('../pages/intelligence/TrustGuardPage.jsx').then((module) => ({ default: module.TrustGuardPage })));
 const MlWorkspacePage = lazy(() => import('../pages/intelligence/MlWorkspacePage.jsx').then((module) => ({ default: module.MlWorkspacePage })));
+const AgentDashboard = lazy(() => import('../pages/agents/AgentWorkspaces.jsx').then((module) => ({ default: module.AgentDashboard })));
+const AgentRunPage = lazy(() => import('../pages/agents/AgentWorkspaces.jsx').then((module) => ({ default: module.AgentRunPage })));
+const AgentExecutionPage = lazy(() => import('../pages/agents/AgentWorkspaces.jsx').then((module) => ({ default: module.AgentExecutionPage })));
+const OrchestrationPage = lazy(() => import('../pages/agents/AgentWorkspaces.jsx').then((module) => ({ default: module.OrchestrationPage })));
+const OrchestrationHistoryPage = lazy(() => import('../pages/agents/AgentWorkspaces.jsx').then((module) => ({ default: module.OrchestrationHistoryPage })));
+const OrchestrationDetailPage = lazy(() => import('../pages/agents/AgentWorkspaces.jsx').then((module) => ({ default: module.OrchestrationDetailPage })));
 const lazyPage = (Page) => <Suspense fallback={<Spinner label="Loading workspace…" />}><Page /></Suspense>;
 
 const PATIENT_ROLES = ['ADMIN', 'CLINICAL_REVIEWER', 'CARE_MANAGER'];
@@ -51,6 +60,17 @@ export default function App() {
       <Route path="ml/training" element={<ProtectedRoute roles={ML_ROLES}>{lazyPage(MlWorkspacePage)}</ProtectedRoute>} />
       <Route path="ml/models" element={<ProtectedRoute roles={ML_ROLES}>{lazyPage(MlWorkspacePage)}</ProtectedRoute>} />
       <Route path="ml/evaluations" element={<ProtectedRoute roles={ML_ROLES}>{lazyPage(MlWorkspacePage)}</ProtectedRoute>} />
+      <Route path="agents" element={<ProtectedRoute roles={PATIENT_ROLES}>{lazyPage(AgentDashboard)}</ProtectedRoute>} />
+      <Route path="agents/run" element={<ProtectedRoute roles={PATIENT_ROLES}>{lazyPage(AgentRunPage)}</ProtectedRoute>} />
+      <Route path="agent-executions/:id" element={<ProtectedRoute roles={PATIENT_ROLES}>{lazyPage(AgentExecutionPage)}</ProtectedRoute>} />
+      <Route path="orchestrations" element={<ProtectedRoute roles={PATIENT_ROLES}>{lazyPage(OrchestrationPage)}</ProtectedRoute>} />
+      <Route path="orchestrations/history" element={<ProtectedRoute roles={PATIENT_ROLES}>{lazyPage(OrchestrationHistoryPage)}</ProtectedRoute>} />
+      <Route path="orchestrations/:id" element={<ProtectedRoute roles={PATIENT_ROLES}>{lazyPage(OrchestrationDetailPage)}</ProtectedRoute>} />
+      <Route path="care-workflow" element={<ProtectedRoute roles={PATIENT_ROLES}><CareWorkflowPage /></ProtectedRoute>} />
+      <Route path="ml/approval" element={<ProtectedRoute roles={['ADMIN', 'CLINICAL_REVIEWER', 'DATA_ANALYST']}><ModelApprovalPage /></ProtectedRoute>} />
+      <Route path="monitoring/data" element={<ProtectedRoute roles={TRUSTGUARD_ROLES}><MonitoringPage key="data" /></ProtectedRoute>} />
+      <Route path="monitoring/models" element={<ProtectedRoute roles={ML_ROLES}><MonitoringPage key="models" /></ProtectedRoute>} />
+      <Route path="monitoring/audit" element={<ProtectedRoute roles={['ADMIN']}><MonitoringPage key="audit" /></ProtectedRoute>} />
       <Route path="profile" element={<ProfilePage />} />
     </Route></Route>
     <Route path="*" element={<NotFoundPage />} />

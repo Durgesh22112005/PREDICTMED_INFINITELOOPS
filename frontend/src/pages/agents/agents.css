@@ -1,0 +1,26 @@
+.agent-tabs, .agent-actions, .agent-pagination { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 16px 0; }
+.agent-tabs a { color: #176c7d; padding: 9px 12px; border: 1px solid #d9e4ed; border-radius: 9px; background: white; }
+.agent-panel { padding: 24px; margin-bottom: 20px; min-width: 0; overflow-wrap: anywhere; }
+.agent-panel h2, .agent-panel h3 { margin: 12px 0; }
+.agent-panel p, .agent-panel details, .agent-panel ul { margin: 12px 0; }
+.agent-panel li { margin: 9px 0; }
+.agent-panel ul, .agent-panel ol { padding-left: 22px; }
+.agent-panel summary { cursor: pointer; }
+.agent-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 20px; }
+.agent-status { display: inline-block; padding: 5px 10px; border-radius: 8px; background: #edf2f6; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.agent-status-completed { background: #e6f5ee; color: #236c4a; }
+.agent-status-failed, .agent-status-gate_failed { background: #fceaea; color: #a42b30; }
+.agent-status-running { background: #e1f3fa; color: #176c7d; }
+.agent-status-partial, .agent-status-unavailable, .agent-status-insufficient_data { background: #fff2d9; color: #825c16; }
+.agent-json { background: #f3f7fa; border: 1px solid #e1e8ef; padding: 14px; border-radius: 9px; overflow: auto; max-height: 450px; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-safety { padding: 14px 18px; border-left: 3px solid #218c8e; background: #edf8f7; border-radius: 8px; margin: 18px 0; }
+.agent-form { display: grid; gap: 18px; max-width: 760px; }
+.agent-form .button { justify-self: start; }
+.agent-table-wrap { overflow-x: auto; max-width: 100%; margin: 18px 0; }
+.agent-table-wrap table { border-collapse: collapse; width: 100%; min-width: 760px; text-align: left; }
+.agent-table-wrap th, .agent-table-wrap td { padding: 14px; border-bottom: 1px solid #e4eaf0; }
+.agent-evidence code { display: block; overflow-wrap: anywhere; }
+.agent-steps li { border-left: 3px solid #d7e7eb; padding: 12px 16px; }
+.agent-steps li > * { margin-right: 12px; }
+.agent-steps small, .agent-steps a { display: block; margin-top: 9px; }
+@media (max-width: 600px) { .agent-panel { padding: 16px; } .agent-actions .button { width: 100%; } }

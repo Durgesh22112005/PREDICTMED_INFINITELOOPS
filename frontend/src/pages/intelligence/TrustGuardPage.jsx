@@ -5,7 +5,6 @@ import { useToast } from '../../context/ToastContext.jsx';
 import { EmptyState, ErrorState, Spinner } from '../../components/common/States.jsx';
 import { Field } from '../../components/common/Field.jsx';
 import { PageHeader } from '../../components/common/PageHeader.jsx';
-import { patientService } from '../../services/patientService.js';
 import { getApiError } from '../../services/apiClient.js';
 import { trustGuardService } from '../../services/trustGuardService.js';
 import { formatDate } from '../../utils/format.js';
@@ -65,10 +64,7 @@ export function TrustGuardPage() {
 
   useEffect(() => { void load(); }, [section, statusFilter]);
   useEffect(() => {
-    if (!['ADMIN', 'CLINICAL_REVIEWER'].includes(user.role)) return;
-    patientService.list({ page: 1, page_size: 100, sort_by: 'patient_reference', sort_order: 'asc' })
-      .then((result) => setPatients(result.items || []))
-      .catch(() => setPatients([]));
+    trustGuardService.scopes().then(setPatients).catch(() => setPatients([]));
   }, [user.role]);
 
   async function runValidation(event) {
@@ -113,14 +109,14 @@ export function TrustGuardPage() {
     <nav className="phase2-tabs" aria-label="TrustGuard pages">{sections.map(([to, label]) => <Link className={pathname === to ? 'active' : ''} key={to} to={to}>{label}</Link>)}</nav>
     {section === 'dashboard' && <section className="panel phase2-run-panel"><div><div className="eyebrow">VALIDATION WORKFLOW</div><h2>Run validation on accessible observations</h2><p>The service checks persisted lab observations and reports data quality. Warnings do not represent a clinical assessment.</p></div>
       <form className="phase2-run-form" onSubmit={runValidation}>
-        {user.role === 'DATA_ANALYST' ? <Field label="Assigned patient ID" name="patient_id" value={patientId} onChange={(event) => setPatientId(event.target.value)} required placeholder="Patient UUID" hint="The API will verify that this patient is assigned to your account." /> : <Field as="select" label="Patient scope" name="patient_id" value={patientId} onChange={(event) => setPatientId(event.target.value)} required={user.role !== 'ADMIN'}>
+        {<Field as="select" label="Patient scope" name="patient_id" value={patientId} onChange={(event) => setPatientId(event.target.value)} required={user.role !== 'ADMIN'}>
           {user.role === 'ADMIN' && <option value="__all__">All observations (administrator scope)</option>}
           {user.role !== 'ADMIN' && <option value="">Choose an assigned patient…</option>}
           {patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.patient_reference}</option>)}
         </Field>}
         <button className="button primary" disabled={running}>{running ? 'Validating…' : 'Run validation'}</button>
       </form>
-      {user.role === 'ADMIN' && <p className="phase2-note">An all-observations run is available to Admin only. Reviewer validation is scoped to one assigned patient.</p>}
+      {user.role === 'ADMIN' && <p className="phase2-note">An all-observations run is available to Admin only. Non-admin validation is scoped to one assigned patient.</p>}
     </section>}
     {error && <ErrorState message={error} onRetry={load} />}
     {loading ? <Spinner label="Loading TrustGuard results…" /> : <>

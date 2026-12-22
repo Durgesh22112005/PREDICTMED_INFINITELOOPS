@@ -76,6 +76,9 @@ def run_validation(db: Session, actor_id: UUID | None = None, patient_id: UUID |
             categories[item["category"]] += 1
             if item["category"] == "data_entry":
                 quarantine = db.scalar(select(QuarantinedRecord).where(QuarantinedRecord.lab_result_id == row.id))
+                if quarantine is not None:
+                    quarantine.status = "quarantined"
+                    quarantine.reason = item["message"]
                 if quarantine is None:
                     db.add(QuarantinedRecord(lab_result_id=row.id, issue_id=issue.id, reason=item["message"]))
     for row in _outlier_rows(records):
@@ -139,6 +142,7 @@ def revalidate(db: Session, item: QuarantinedRecord) -> QuarantinedRecord:
     if not current_codes:
         item.status = "released_after_revalidation"
     else:
+        item.status = "quarantined"
         item.reason = current[0]["message"]
     item.revalidated_at = datetime.now(timezone.utc)
     db.commit()

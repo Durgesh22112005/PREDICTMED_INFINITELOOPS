@@ -71,3 +71,7 @@
 
 @media(max-width:900px){.phase2-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.phase2-grid{grid-template-columns:1fr}.phase2-train-form{grid-template-columns:1fr 1fr}.phase2-train-form button{grid-column:1/-1;justify-self:start}}
 @media(max-width:650px){.phase2-metrics{grid-template-columns:1fr 1fr;gap:8px}.phase2-metrics>.panel{padding:11px}.phase2-run-form{display:grid;align-items:stretch}.phase2-run-form .field{max-width:none}.phase2-filters,.phase2-form-grid,.phase2-json-grid,.phase2-evaluation-grid{grid-template-columns:1fr}.phase2-chart-controls{grid-template-columns:1fr}.phase2-feature-actions,.phase2-prediction-card{align-items:flex-start;flex-direction:column}.phase2-record-head{flex-direction:column}.phase2-section{padding:14px}.phase2-intelligence-panel{padding:14px}.phase2-tabs a{font-size:10px}}
+
+.phase2-chart-controls { display: flex; flex-wrap: wrap; min-width: 0; }
+.phase2-chart-controls > * { min-width: 0; max-width: 100%; }
+.phase2-json { max-width: 100%; overflow: auto; }

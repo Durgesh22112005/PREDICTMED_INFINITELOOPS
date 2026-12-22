@@ -1,0 +1,22 @@
+.workflow-panel { padding: 24px; margin-bottom: 20px; min-width: 0; overflow-wrap: anywhere; }
+.workflow-panel form { display: grid; gap: 14px; margin: 18px 0; }
+.workflow-panel > .button { margin: 6px 8px 6px 0; }
+.workflow-panel h2, .workflow-panel h3 { margin-bottom: 12px; }
+.workflow-panel p { margin: 12px 0; }
+.workflow-panel details { margin: 14px 0; }
+.workflow-panel summary { cursor: pointer; }
+.workflow-panel .button { justify-self: start; max-width: 100%; white-space: normal; }
+
+.patient-profile { flex-wrap: wrap; gap: 20px; }
+.patient-profile-main { min-width: min(100%, 180px); flex: 1 1 180px; }
+.patient-profile-main h2 { overflow-wrap: anywhere; }
+
+.governance-table { max-width: 100%; overflow-x: auto; margin: 16px 0; }
+.governance-table table { width: 100%; border-collapse: collapse; text-align: left; }
+.governance-table td, .governance-table th { padding: 12px; border-bottom: 1px solid #dce5ed; vertical-align: top; min-width: 110px; max-width: 380px; overflow-wrap: anywhere; }
+.monitoring-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 16px; margin: 16px 0; }
+.monitoring-facts dt { color: #62748a; text-transform: capitalize; }
+.monitoring-facts dd { margin: 6px 0; overflow-wrap: anywhere; }
+.workflow-pager { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.workflow-counts { display: flex; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.workflow-counts span { background: #edf5f7; padding: 10px 14px; border-radius: 8px; }

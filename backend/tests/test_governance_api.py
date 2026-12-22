@@ -84,6 +84,7 @@ def test_care_gap_requires_patient_evidence_and_intervention_human_approval(clie
                             json={"assigned_to": str(auth_user_id(db_session, "phase4-care-gap@example.com")), "status": "ASSIGNED",
                                   "note": "Assigned to a care manager"})
     assert assigned.status_code == 200, assigned.text
+    assert client.post(f"/api/v1/care-gaps/{gap_id}/approval", headers=clinical, json={"decision": "APPROVED", "note": "Reviewer approved suggestion"}).status_code == 200
     proposal = client.post(f"/api/v1/care-gaps/{gap_id}/interventions", headers=care,
                            json={"description": "Schedule a follow-up contact"})
     assert proposal.status_code == 201, proposal.text
@@ -146,6 +147,15 @@ def test_monitoring_summarizes_only_persisted_data_and_records_documented_drift(
         assert db_session.scalar(select(DriftEvent).where(DriftEvent.id == UUID(response.json()["id"]))) is not None
         listed = client.get("/api/v1/monitoring/drift-events", headers=analytics)
         assert listed.status_code == 200 and len(listed.json()) == 1
+        request = {"dataset_version_id": str(dataset.id), "feature_name": "egfr_latest", "alpha": 0.05}
+        assert client.post("/api/v1/monitoring/drift-check", headers=analytics, json=request).json()['id'] == response.json()['id']
+        pd.DataFrame({"egfr_latest": [100, 101, 102, 103, 104]}).to_csv(csv_path, index=False)
+        changed = client.post("/api/v1/monitoring/drift-check", headers=analytics, json=request)
+        assert changed.status_code == 201 and changed.json()['id'] != response.json()['id']
+        assert changed.json()['status'] == 'NO_DISTRIBUTION_SHIFT_DETECTED'
+        pd.DataFrame({"egfr_latest": [10, 11, 12, 13, float('inf')]}).to_csv(csv_path, index=False)
+        insufficient = client.post("/api/v1/monitoring/drift-check", headers=analytics, json=request)
+        assert insufficient.status_code == 409 and insufficient.json()['detail']['reference_count'] == 4
     finally:
         get_settings.cache_clear()
 
@@ -176,7 +186,7 @@ def test_full_synthetic_patient_to_review_and_care_workflow(client, db_session):
 
     created_patient = client.post("/api/v1/patients", headers=care,
                                   json={"patient_reference": "SYN-PHASE4-E2E", "age": 58,
-                                        "sex": "unspecified", "ckd_stage": "G3a"})
+                                        "sex": "unspecified"})
     assert created_patient.status_code == 201, created_patient.text
     person = created_patient.json()
     reviewer_user = db_session.scalar(select(User).where(User.email == "phase4-e2e-reviewer@example.com"))
@@ -247,6 +257,9 @@ def test_full_synthetic_patient_to_review_and_care_workflow(client, db_session):
                             "recommended_actions": ["Schedule an authorized follow-up contact"]})
     assert gap.status_code == 201, gap.text
     gap_id = gap.json()["id"]
+    gap_review = client.post(f"/api/v1/care-gaps/{gap_id}/approval", headers=reviewer,
+                             json={"decision": "APPROVED", "note": "Human-reviewed care-gap suggestion"})
+    assert gap_review.status_code == 200 and gap_review.json()["approval_status"] == "APPROVED"
     proposal = client.post(f"/api/v1/care-gaps/{gap_id}/interventions", headers=care,
                            json={"description": "Schedule a follow-up contact"})
     assert proposal.status_code == 201
@@ -260,9 +273,6 @@ def test_full_synthetic_patient_to_review_and_care_workflow(client, db_session):
     progress = client.patch(f"/api/v1/care-gaps/{gap_id}", headers=care,
                             json={"status": "IN_PROGRESS", "note": "Follow-up workflow started"})
     assert progress.status_code == 200 and progress.json()["status"] == "IN_PROGRESS"
-    gap_review = client.post(f"/api/v1/care-gaps/{gap_id}/approval", headers=reviewer,
-                             json={"decision": "APPROVED", "note": "Human-reviewed care-gap suggestion"})
-    assert gap_review.status_code == 200 and gap_review.json()["approval_status"] == "APPROVED"
     gap_complete = client.patch(f"/api/v1/care-gaps/{gap_id}", headers=care,
                                 json={"status": "COMPLETED", "note": "Authorized follow-up complete"})
     assert gap_complete.status_code == 200 and gap_complete.json()["status"] == "COMPLETED"

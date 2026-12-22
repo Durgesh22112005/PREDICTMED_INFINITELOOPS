@@ -63,7 +63,7 @@ def parse_positive_decimal(value: str | int | float | Decimal) -> Decimal:
         raise ValueError("test_value must be a valid number") from exc
     if not parsed.is_finite() or parsed <= 0:
         raise ValueError("test_value must be a finite positive number")
-    if parsed.as_tuple().exponent < -5 or len(parsed.as_tuple().digits) > 14:
+    if parsed >= Decimal("1000000000") or parsed.as_tuple().exponent < -5 or len(parsed.as_tuple().digits) > 14:
         raise ValueError("test_value exceeds supported precision")
     return parsed
 

@@ -61,7 +61,7 @@ def test_foundation_migration_preserves_existing_rows(monkeypatch) -> None:
             assert lab_row[3] == "mL/min/1.73m2"
             assert "2024-01-01" in lab_row[4]
             assert connection.execute("SELECT action FROM audit_logs").fetchone() == ("legacy.event",)
-            assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0009_patient_assignments",)
+            assert connection.execute("SELECT version_num FROM alembic_version").fetchone() == ("0012_review_coordination",)
             intelligence_tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             assert {"validation_runs", "patient_features", "dataset_versions", "predictions", "explanations", "agent_definitions", "orchestration_runs", "agent_executions", "agent_steps", "agent_evidence", "agent_decisions", "review_cases", "review_actions", "care_gaps", "care_gap_actions", "interventions", "drift_events", "patient_assignments"}.issubset(intelligence_tables)
             assert {"corrected_by", "correction_provenance"}.issubset({row[1] for row in connection.execute("PRAGMA table_info(quarantined_records)")})
